@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, ChevronDown, LogIn, Package, Plus, Terminal, User } from "lucide-react";
 import { activeAccount, useAccounts } from "../store/accounts";
+import { loaderNames } from "../lib/api";
 import { SkinHead } from "../components/Accounts";
 import { useParallax } from "../hooks/usePointer";
 import { PlayButton } from "../components/PlayButton";
@@ -146,7 +147,7 @@ function InstancePicker() {
         </div>
         <div className="min-w-0 text-sm">
           <div className="text-xs text-muted">
-            {current ? `${current.loader === "vanilla" ? "Vanilla" : current.loader} ${current.version}` : "Instance"}
+            {current ? `${loaderNames[current.loader] ?? current.loader} ${current.version}` : "Instance"}
           </div>
           <div className="max-w-40 truncate font-semibold">{current?.name ?? "ยังไม่มี"}</div>
         </div>

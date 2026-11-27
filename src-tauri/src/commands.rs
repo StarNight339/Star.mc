@@ -8,6 +8,7 @@ use crate::launch::{self, Account, LaunchOptions};
 use crate::mojang::{self, VersionEntry};
 use crate::progress::Progress;
 use crate::settings::{self, Settings};
+use crate::loaders::{self, LoaderVersion};
 use crate::{install, paths};
 use md5::{Digest, Md5};
 use serde::Serialize;
@@ -81,6 +82,15 @@ pub async fn list_versions(state: State<'_, AppState>, snapshots: bool) -> Resul
     })
 }
 
+#[tauri::command]
+pub async fn list_loader_versions(
+    state: State<'_, AppState>,
+    loader: String,
+    mc: String,
+) -> Result<Vec<LoaderVersion>> {
+    loaders::list_versions(&state.http, &loader, &mc).await
+}
+
 // ---------- instances ----------
 
 #[tauri::command]
@@ -89,8 +99,13 @@ pub async fn list_instances() -> Result<Vec<Instance>> {
 }
 
 #[tauri::command]
-pub async fn create_instance(name: String, version: String) -> Result<Instance> {
-    blocking(move || instance::create(&name, &version)).await
+pub async fn create_instance(
+    name: String,
+    version: String,
+    loader: String,
+    loader_version: Option<String>,
+) -> Result<Instance> {
+    blocking(move || instance::create(&name, &version, &loader, loader_version)).await
 }
 
 #[tauri::command]
@@ -106,6 +121,14 @@ pub async fn update_instance(instance: Instance) -> Result<Instance> {
         }
         if inst.java_path.as_deref().is_some_and(|p| p.trim().is_empty()) {
             inst.java_path = None;
+        }
+        if !["vanilla", "fabric", "quilt", "forge", "neoforge"].contains(&inst.loader.as_str()) {
+            return Err(Error::msg(format!("ไม่รู้จัก mod loader: {}", inst.loader)));
+        }
+        if inst.loader == "vanilla" {
+            inst.loader_version = None;
+        } else if inst.loader_version.as_deref().is_none_or(|v| v.trim().is_empty()) {
+            return Err(Error::msg("กรุณาเลือกเวอร์ชันของ mod loader"));
         }
         instance::save(&inst)?;
         Ok(inst)
@@ -311,9 +334,11 @@ async fn prepare_and_spawn(app: &AppHandle, state: &AppState, id: &str, account:
     let cfg = settings::load();
     let progress = Progress::new(app.clone());
 
-    let v = install::install(&state.http, &inst.version, &progress).await?;
+    progress.report("meta", 0, 0, true);
+    let base = install::fetch_version_json(&state.http, &inst.version).await?;
+    let v = &base;
 
-    // Java: instance → ตั้งค่าหลัก → อัตโนมัติ
+    // Java: instance → ตั้งค่าหลัก → อัตโนมัติ (ต้องได้ก่อน เพราะ installer ของ Forge ใช้ด้วย)
     let required = v.java_version.as_ref().map(|j| j.major_version).unwrap_or(8);
     let javaw = match inst.java_path.clone().or(cfg.java_path.clone()) {
         Some(custom) => {
@@ -338,6 +363,22 @@ async fn prepare_and_spawn(app: &AppHandle, state: &AppState, id: &str, account:
             java::ensure_runtime(&state.http, &component, &progress).await?
         }
     };
+
+    // mod loader แล้วค่อยดาวน์โหลดไฟล์ทั้งหมด
+    let log = |line: String| {
+        let _ = app.emit("game-log", LogLine { line, error: false });
+    };
+    let v = loaders::apply(
+        &state.http,
+        base,
+        &inst.loader,
+        inst.loader_version.as_deref(),
+        &javaw,
+        &progress,
+        &log,
+    )
+    .await?;
+    install::install_files(&state.http, &v, &progress).await?;
 
     let game_dir = instance::dir(&inst.id)?;
     tokio::fs::create_dir_all(&game_dir).await?;

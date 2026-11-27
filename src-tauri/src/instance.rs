@@ -16,6 +16,9 @@ pub struct Instance {
     pub version: String,
     #[serde(default = "vanilla")]
     pub loader: String,
+    /// เวอร์ชันของ Fabric/Quilt/Forge/NeoForge (vanilla = None)
+    #[serde(default)]
+    pub loader_version: Option<String>,
     /// None = ใช้ค่าจากหน้าตั้งค่าหลัก
     #[serde(default)]
     pub ram_mb: Option<u32>,
@@ -107,7 +110,13 @@ fn slugify(name: &str) -> String {
     if s.is_empty() { "instance".into() } else { s }
 }
 
-pub fn create(name: &str, version: &str) -> Result<Instance> {
+pub fn create(name: &str, version: &str, loader: &str, loader_version: Option<String>) -> Result<Instance> {
+    if !["vanilla", "fabric", "quilt", "forge", "neoforge"].contains(&loader) {
+        return Err(Error::msg(format!("ไม่รู้จัก mod loader: {loader}")));
+    }
+    if loader != "vanilla" && loader_version.is_none() {
+        return Err(Error::msg("กรุณาเลือกเวอร์ชันของ mod loader"));
+    }
     let name = name.trim();
     if name.is_empty() {
         return Err(Error::msg("กรุณาตั้งชื่อ instance"));
@@ -123,7 +132,8 @@ pub fn create(name: &str, version: &str) -> Result<Instance> {
         id,
         name: name.to_string(),
         version: version.to_string(),
-        loader: vanilla(),
+        loader: loader.to_string(),
+        loader_version: if loader == "vanilla" { None } else { loader_version },
         ram_mb: None,
         java_path: None,
         jvm_args: String::new(),
@@ -165,6 +175,7 @@ fn migrate_legacy_default() -> Result<()> {
         name: "Default".into(),
         version,
         loader: vanilla(),
+        loader_version: None,
         ram_mb: None,
         java_path: None,
         jvm_args: String::new(),

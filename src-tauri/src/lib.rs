@@ -7,6 +7,7 @@ mod install;
 mod instance;
 mod java;
 mod launch;
+mod loaders;
 mod mojang;
 mod paths;
 mod progress;
@@ -21,6 +22,7 @@ pub fn run() {
         .manage(commands::AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::list_versions,
+            commands::list_loader_versions,
             commands::list_instances,
             commands::create_instance,
             commands::update_instance,

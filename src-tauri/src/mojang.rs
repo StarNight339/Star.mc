@@ -51,8 +51,9 @@ impl Manifest {
 #[serde(rename_all = "camelCase")]
 pub struct VersionJson {
     pub id: String,
-    #[allow(dead_code)] // ใช้กับ Fabric/Forge (milestone 5)
+    /// Fabric/Forge: สืบทอดจากเวอร์ชัน vanilla (ใช้ merge_inherited รวมกัน)
     pub inherits_from: Option<String>,
+    #[serde(default)]
     pub main_class: String,
     #[serde(rename = "type")]
     pub kind: Option<String>,
@@ -67,6 +68,59 @@ pub struct VersionJson {
     pub libraries: Vec<Library>,
     pub java_version: Option<JavaVersion>,
     pub logging: Option<Logging>,
+    /// เวอร์ชันที่เป็นเจ้าของ client jar (vanilla) เมื่อ merge แล้ว
+    #[serde(skip)]
+    pub client_jar_owner: Option<String>,
+}
+
+/// ตัวตนของ library ไม่รวมเวอร์ชัน: group:artifact[:classifier]
+fn library_key(name: &str) -> String {
+    let coord = name.split('@').next().unwrap_or(name);
+    let p: Vec<&str> = coord.split(':').collect();
+    match p.len() {
+        0..=2 => coord.to_string(),
+        3 => format!("{}:{}", p[0], p[1]),
+        _ => format!("{}:{}:{}", p[0], p[1], p[3]),
+    }
+}
+
+impl VersionJson {
+    /// รวม version ของ loader (child) เข้ากับ vanilla (parent) แบบเดียวกับ launcher ทางการ
+    pub fn merge_inherited(parent: VersionJson, child: VersionJson) -> VersionJson {
+        // library ของ child มาก่อน และทับตัวเดียวกันของ parent (เช่น asm/guava เวอร์ชันใหม่กว่า)
+        let mut seen = std::collections::HashSet::new();
+        let libraries = child
+            .libraries
+            .into_iter()
+            .chain(parent.libraries)
+            .filter(|l| seen.insert(library_key(&l.name)))
+            .collect();
+
+        let arguments = match (parent.arguments, child.arguments) {
+            (Some(p), Some(c)) => Some(Arguments {
+                game: p.game.into_iter().chain(c.game).collect(),
+                jvm: p.jvm.into_iter().chain(c.jvm).collect(),
+            }),
+            (p, c) => c.or(p),
+        };
+
+        VersionJson {
+            client_jar_owner: Some(parent.client_jar_owner.unwrap_or_else(|| parent.id.clone())),
+            id: child.id,
+            inherits_from: None,
+            main_class: if child.main_class.is_empty() { parent.main_class } else { child.main_class },
+            kind: child.kind.or(parent.kind),
+            // Forge เก่า: minecraftArguments ของ child คือชุดเต็ม
+            minecraft_arguments: child.minecraft_arguments.or(parent.minecraft_arguments),
+            arguments,
+            asset_index: child.asset_index.or(parent.asset_index),
+            assets: child.assets.or(parent.assets),
+            downloads: parent.downloads.or(child.downloads),
+            libraries,
+            java_version: child.java_version.or(parent.java_version),
+            logging: child.logging.or(parent.logging),
+        }
+    }
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -146,6 +200,9 @@ pub struct Library {
     pub rules: Option<Vec<Rule>>,
     /// natives แบบเก่า: { "windows": "natives-windows-${arch}" }
     pub natives: Option<HashMap<String, String>>,
+    /// Fabric/Quilt ใส่ sha1/size ไว้ตรงนี้แทน downloads.artifact
+    pub sha1: Option<String>,
+    pub size: Option<u64>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

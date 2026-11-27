@@ -15,11 +15,27 @@ export interface VersionList {
   versions: VersionEntry[];
 }
 
+export type LoaderId = "vanilla" | "fabric" | "quilt" | "forge" | "neoforge";
+
+export const loaderNames: Record<LoaderId, string> = {
+  vanilla: "Vanilla",
+  fabric: "Fabric",
+  quilt: "Quilt",
+  forge: "Forge",
+  neoforge: "NeoForge",
+};
+
+export interface LoaderVersion {
+  version: string;
+  stable: boolean;
+}
+
 export interface Instance {
   id: string;
   name: string;
   version: string;
-  loader: string;
+  loader: LoaderId;
+  loaderVersion: string | null;
   /** null = ใช้ค่าจากตั้งค่าหลัก */
   ramMb: number | null;
   javaPath: string | null;
@@ -64,6 +80,7 @@ export type Stage =
   | "libraries"
   | "assets"
   | "java"
+  | "loader"
   | "done"
   | "launching"
   | "running";
@@ -83,8 +100,10 @@ export const api = {
   listVersions: (snapshots = false) => invoke<VersionList>("list_versions", { snapshots }),
 
   listInstances: () => invoke<Instance[]>("list_instances"),
-  createInstance: (name: string, version: string) =>
-    invoke<Instance>("create_instance", { name, version }),
+  listLoaderVersions: (loader: LoaderId, mc: string) =>
+    invoke<LoaderVersion[]>("list_loader_versions", { loader, mc }),
+  createInstance: (name: string, version: string, loader: LoaderId, loaderVersion: string | null) =>
+    invoke<Instance>("create_instance", { name, version, loader, loaderVersion }),
   updateInstance: (instance: Instance) => invoke<Instance>("update_instance", { instance }),
   deleteInstance: (id: string) => invoke<void>("delete_instance", { id }),
   openInstanceFolder: (id: string) => invoke<void>("open_instance_folder", { id }),
@@ -124,6 +143,7 @@ export const stageLabel: Record<Stage, string> = {
   libraries: "กำลังดาวน์โหลด libraries",
   assets: "กำลังดาวน์โหลด assets",
   java: "กำลังเตรียม Java",
+  loader: "กำลังติดตั้ง mod loader (ครั้งแรกอาจใช้เวลา 1–2 นาที)",
   done: "ติดตั้งเสร็จแล้ว",
   launching: "กำลังเปิดเกม",
   running: "เกมกำลังทำงาน",

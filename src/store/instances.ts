@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, Instance, Settings, SystemInfo, VersionEntry } from "../lib/api";
+import { api, Instance, LoaderId, Settings, SystemInfo, VersionEntry } from "../lib/api";
 
 function saved(key: string) {
   try {
@@ -29,7 +29,7 @@ interface DataState {
   loadVersions: (snapshots: boolean) => Promise<void>;
   refreshInstances: () => Promise<void>;
   select: (id: string) => void;
-  createInstance: (name: string, version: string) => Promise<Instance>;
+  createInstance: (name: string, version: string, loader: LoaderId, loaderVersion: string | null) => Promise<Instance>;
   updateInstance: (inst: Instance) => Promise<void>;
   deleteInstance: (id: string) => Promise<void>;
   saveSettings: (s: Settings) => Promise<void>;
@@ -68,8 +68,8 @@ export const useData = create<DataState>((set, get) => ({
     set({ selectedId: id });
   },
 
-  createInstance: async (name, version) => {
-    const inst = await api.createInstance(name, version);
+  createInstance: async (name, version, loader, loaderVersion) => {
+    const inst = await api.createInstance(name, version, loader, loaderVersion);
     await get().refreshInstances();
     get().select(inst.id);
     return inst;

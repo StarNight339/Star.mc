@@ -92,7 +92,7 @@ export function progressText(p?: ProgressEvent) {
 
 export function progressRatio(p?: ProgressEvent) {
   if (!p) return 0;
-  const order = ["meta", "libraries", "assets", "java", "launching"];
+  const order = ["meta", "java", "loader", "libraries", "assets", "launching"];
   const i = Math.max(0, order.indexOf(p.stage));
   const within = p.total > 0 ? p.current / p.total : 0;
   return Math.min(1, (i + within) / order.length);

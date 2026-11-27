@@ -35,8 +35,8 @@ pub fn library_artifact(lib: &Library) -> Option<Task> {
     Some(Task {
         url: format!("{base}{rel}"),
         path: paths::libraries().join(rel),
-        sha1: None,
-        size: None,
+        sha1: lib.sha1.clone(),
+        size: lib.size,
     })
 }
 
@@ -99,13 +99,18 @@ pub async fn fetch_version_json(client: &reqwest::Client, id: &str) -> Result<Ve
     Ok(serde_json::from_str(&text)?)
 }
 
-pub async fn install(
-    client: &reqwest::Client,
-    id: &str,
-    progress: &Progress,
-) -> Result<VersionJson> {
+/// ติดตั้ง vanilla เวอร์ชันเดียว (ใช้ในเทสต์)
+#[cfg(test)]
+pub async fn install(client: &reqwest::Client, id: &str, progress: &Progress) -> Result<VersionJson> {
     progress.report("meta", 0, 0, true);
     let v = fetch_version_json(client, id).await?;
+    install_files(client, &v, progress).await?;
+    Ok(v)
+}
+
+/// ดาวน์โหลดทุกไฟล์ที่ version (ที่ merge loader แล้ว) ต้องใช้
+pub async fn install_files(client: &reqwest::Client, v: &VersionJson, progress: &Progress) -> Result<()> {
+    let id = v.id.as_str();
     let features = Features::default();
 
     // 1) client jar + libraries + log config
@@ -115,16 +120,23 @@ pub async fn install(
         .as_ref()
         .and_then(|d| d.client.as_ref())
         .ok_or_else(|| Error::msg("version JSON ไม่มี client jar"))?;
+    let jar_owner = v.client_jar_owner.clone().unwrap_or_else(|| id.to_string());
     tasks.push(Task {
         url: client_dl.url.clone(),
-        path: paths::version_jar(id),
+        path: paths::version_jar(&jar_owner),
         sha1: client_dl.sha1.clone(),
         size: client_dl.size,
     });
     let mut natives_jars = Vec::new();
-    for lib in allowed_libraries(&v, &features) {
+    let mut local_only = Vec::new();
+    for lib in allowed_libraries(v, &features) {
         if let Some(t) = library_artifact(lib) {
-            tasks.push(t);
+            // Forge: ไฟล์ที่ installer สร้างเองในเครื่อง (url ว่าง) ไม่ต้องดาวน์โหลด
+            if t.url.is_empty() {
+                local_only.push(t.path);
+            } else {
+                tasks.push(t);
+            }
         }
         if let Some(t) = library_natives(lib) {
             natives_jars.push(t.path.clone());
@@ -140,6 +152,23 @@ pub async fn install(
         });
     }
     download::fetch_all(client, tasks, "libraries", progress).await?;
+    if let Some(missing) = local_only.iter().find(|p| !p.exists()) {
+        return Err(Error::msg(format!(
+            "ไฟล์ของ mod loader หายไป: {} — ลองลบโฟลเดอร์ versions/{id} แล้วเล่นใหม่เพื่อติดตั้งอีกครั้ง",
+            missing.display()
+        )));
+    }
+
+    // jar ของ loader: classpath ใช้ versions/<id>/<id>.jar (Forge ต้องชื่อตรงกับ ${version_name})
+    if jar_owner != id {
+        let target = paths::version_jar(id);
+        if !target.exists() {
+            if let Some(parent) = target.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+            tokio::fs::copy(paths::version_jar(&jar_owner), &target).await?;
+        }
+    }
 
     // 2) natives แบบเก่า: แตก .dll ไปไว้ในโฟลเดอร์ natives
     let natives_dir = paths::natives(id);
@@ -189,7 +218,7 @@ pub async fn install(
     }
 
     progress.report("done", 1, 1, true);
-    Ok(v)
+    Ok(())
 }
 
 fn extract_natives(jars: &[PathBuf], dest: &Path) -> Result<()> {

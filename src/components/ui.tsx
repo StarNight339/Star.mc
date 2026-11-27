@@ -2,8 +2,8 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Coffee, Search, X } from "lucide-react";
-import { api, JavaInfo } from "../lib/api";
+import { Check, ChevronDown, Coffee, Loader2, Search, X } from "lucide-react";
+import { api, JavaInfo, LoaderId, loaderNames, LoaderVersion } from "../lib/api";
 import { useData } from "../store/instances";
 
 const press = {
@@ -400,4 +400,117 @@ export function timeAgo(secs: number | null) {
   if (d < 3600) return `${Math.floor(d / 60)} นาทีที่แล้ว`;
   if (d < 86400) return `${Math.floor(d / 3600)} ชั่วโมงที่แล้ว`;
   return `${Math.floor(d / 86400)} วันที่แล้ว`;
+}
+
+const LOADERS: LoaderId[] = ["vanilla", "fabric", "quilt", "forge", "neoforge"];
+
+/** เลือก mod loader + เวอร์ชัน (เลือกเวอร์ชัน stable/recommended ล่าสุดให้อัตโนมัติ) */
+export function LoaderSelect({
+  mc,
+  loader,
+  loaderVersion,
+  onChange,
+}: {
+  mc: string;
+  loader: LoaderId;
+  loaderVersion: string | null;
+  onChange: (loader: LoaderId, loaderVersion: string | null) => void;
+}) {
+  const [list, setList] = useState<LoaderVersion[]>([]);
+  const [state, setState] = useState<"idle" | "loading" | "error">("idle");
+  const [error, setError] = useState<string>();
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    if (loader === "vanilla" || !mc) {
+      setList([]);
+      return;
+    }
+    let alive = true;
+    setState("loading");
+    api
+      .listLoaderVersions(loader, mc)
+      .then((l) => {
+        if (!alive) return;
+        setList(l);
+        setState("idle");
+        // เวอร์ชันเดิมใช้กับ MC นี้ไม่ได้ → เลือกตัวที่แนะนำให้ใหม่
+        if (!l.some((v) => v.version === loaderVersion)) {
+          const pick = l.find((v) => v.stable) ?? l[0];
+          onChange(loader, pick?.version ?? null);
+        }
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setError(String(e));
+        setState("error");
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loader, mc]);
+
+  const shown = showAll ? list : list.filter((v) => v.stable || v.version === loaderVersion).slice(0, 30);
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="grid grid-cols-5 gap-1 rounded-xl bg-white/5 p-1 ring-1 ring-white/10">
+        {LOADERS.map((l) => (
+          <button
+            key={l}
+            type="button"
+            onClick={() => onChange(l, l === loader ? loaderVersion : null)}
+            className={`relative rounded-lg px-2 py-1.5 text-xs font-medium transition-colors ${
+              l === loader ? "text-white" : "text-muted hover:text-text"
+            }`}
+          >
+            {l === loader && (
+              <motion.span
+                layoutId="loader-pill"
+                transition={{ type: "spring", stiffness: 500, damping: 34 }}
+                className="absolute inset-0 rounded-lg bg-accent/30 ring-1 ring-accent/50"
+              />
+            )}
+            <span className="relative">{loaderNames[l]}</span>
+          </button>
+        ))}
+      </div>
+
+      {loader !== "vanilla" && (
+        <div className="flex items-center gap-2">
+          {state === "loading" ? (
+            <span className="flex items-center gap-2 text-xs text-muted">
+              <Loader2 size={13} className="animate-spin" /> กำลังโหลดเวอร์ชันของ {loaderNames[loader]}...
+            </span>
+          ) : state === "error" ? (
+            <span className="text-xs text-red-300">{error}</span>
+          ) : list.length === 0 ? (
+            <span className="text-xs text-amber-300">
+              {loaderNames[loader]} ยังไม่รองรับ Minecraft {mc}
+            </span>
+          ) : (
+            <>
+              <select
+                value={loaderVersion ?? ""}
+                onChange={(e) => onChange(loader, e.target.value)}
+                className={`${inputClass} flex-1 [&>option]:bg-surface`}
+              >
+                {shown.map((v) => (
+                  <option key={v.version} value={v.version}>
+                    {v.version}
+                    {v.stable ? (loader === "forge" ? " (แนะนำ)" : "") : " (beta)"}
+                  </option>
+                ))}
+              </select>
+              <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
+                <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+                แสดงทั้งหมด
+              </label>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Boxes, FolderOpen, Pencil, Play, Plus, Trash2 } from "lucide-react";
-import { api, Instance } from "../lib/api";
+import { api, Instance, LoaderId, loaderNames } from "../lib/api";
 import { useData } from "../store/instances";
 import { useGame } from "../store/game";
 import { useUi } from "../store/ui";
@@ -11,6 +11,7 @@ import {
   IconButton,
   inputClass,
   JavaSelect,
+  LoaderSelect,
   Modal,
   RamSlider,
   ResolutionInput,
@@ -73,7 +74,8 @@ export function Instances() {
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold">{inst.name}</div>
                       <div className="text-xs text-muted">
-                        {inst.loader === "vanilla" ? "Vanilla" : inst.loader} {inst.version}
+                        {loaderNames[inst.loader] ?? inst.loader} {inst.version}
+                        {inst.loaderVersion && <span className="opacity-60"> · {inst.loaderVersion}</span>}
                       </div>
                       <div className="mt-1 text-[11px] text-muted">{timeAgo(inst.lastPlayed)}</div>
                     </div>
@@ -119,6 +121,8 @@ function CreateModal({ open, onClose }: { open: boolean; onClose: () => void }) 
   const { latestRelease, createInstance } = useData();
   const [name, setName] = useState("");
   const [version, setVersion] = useState("");
+  const [loader, setLoader] = useState<LoaderId>("vanilla");
+  const [loaderVersion, setLoaderVersion] = useState<string | null>(null);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
 
@@ -126,15 +130,19 @@ function CreateModal({ open, onClose }: { open: boolean; onClose: () => void }) 
     if (open) {
       setName("");
       setVersion(latestRelease);
+      setLoader("vanilla");
+      setLoaderVersion(null);
       setError(undefined);
     }
   }, [open, latestRelease]);
+
+  const fallbackName = `${loader === "vanilla" ? "Minecraft" : loaderNames[loader]} ${version}`;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      await createInstance(name || `Minecraft ${version}`, version);
+      await createInstance(name || fallbackName, version, loader, loaderVersion);
       onClose();
     } catch (err) {
       setError(String(err));
@@ -151,18 +159,33 @@ function CreateModal({ open, onClose }: { open: boolean; onClose: () => void }) 
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={`Minecraft ${version}`}
+            placeholder={fallbackName}
             maxLength={40}
             className={inputClass}
           />
         </Field>
-        <Field label="เวอร์ชัน" hint="Fabric / Forge จะเลือกได้ในอัปเดตถัดไป">
+        <Field label="เวอร์ชัน Minecraft">
           <VersionSelect value={version} onChange={setVersion} />
+        </Field>
+        <Field label="Mod loader" hint="Fabric/Quilt เบาและอัปเดตไว · Forge/NeoForge มีมอดใหญ่ ๆ เยอะ">
+          <LoaderSelect
+            mc={version}
+            loader={loader}
+            loaderVersion={loaderVersion}
+            onChange={(l, v) => {
+              setLoader(l);
+              setLoaderVersion(v);
+            }}
+          />
         </Field>
         {error && <p className="text-sm text-red-300">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>ยกเลิก</Button>
-          <Button type="submit" variant="primary" disabled={!version || saving}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!version || saving || (loader !== "vanilla" && !loaderVersion)}
+          >
             สร้าง
           </Button>
         </div>
@@ -205,8 +228,16 @@ export function InstanceEditor({ instance, onClose }: { instance: Instance | nul
               className={inputClass}
             />
           </Field>
-          <Field label="เวอร์ชัน">
+          <Field label="เวอร์ชัน Minecraft" hint="เปลี่ยนเป็นเวอร์ชันเก่ากว่าเดิมอาจทำให้ world เสียหาย สำรองเซฟก่อน">
             <VersionSelect value={draft.version} onChange={(version) => patch({ version })} />
+          </Field>
+          <Field label="Mod loader">
+            <LoaderSelect
+              mc={draft.version}
+              loader={draft.loader}
+              loaderVersion={draft.loaderVersion}
+              onChange={(loader, loaderVersion) => patch({ loader, loaderVersion })}
+            />
           </Field>
 
           <div className="flex flex-col gap-2">
