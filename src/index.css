@@ -99,3 +99,28 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* slider RAM */
+.ram-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--color-accent), var(--color-accent-2)) 0 / var(--pct) 100% no-repeat,
+    rgb(255 255 255 / 0.1);
+  outline: none;
+}
+.ram-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: white;
+  box-shadow: 0 0 0 4px rgb(139 92 246 / 0.35), 0 2px 8px rgb(0 0 0 / 0.5);
+  cursor: grab;
+  transition: transform 0.15s;
+}
+.ram-slider::-webkit-slider-thumb:active {
+  transform: scale(1.15);
+  cursor: grabbing;
+}

@@ -18,6 +18,111 @@ fn platform() -> &'static str {
     }
 }
 
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct JavaInfo {
+    pub path: String,
+    pub version: String,
+    pub major: u32,
+}
+
+/// "1.8.0_51" → 8, "21.0.7" → 21, "25" → 25
+pub fn parse_major(version: &str) -> Option<u32> {
+    let mut parts = version.split(|c: char| c == '.' || c == '_' || c == '-' || c == '+');
+    let first: u32 = parts.next()?.parse().ok()?;
+    if first == 1 { parts.next()?.parse().ok() } else { Some(first) }
+}
+
+/// ถ้าผู้ใช้เลือก java.exe ให้ใช้ javaw.exe ข้าง ๆ แทน (ไม่มีหน้าต่าง console โผล่)
+pub fn prefer_javaw(path: &str) -> PathBuf {
+    let p = PathBuf::from(path);
+    if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("java.exe")) {
+        let w = p.with_file_name("javaw.exe");
+        if w.exists() {
+            return w;
+        }
+    }
+    p
+}
+
+/// รัน `<java> -version` แล้วอ่านเวอร์ชันจากบรรทัดแรก
+pub fn inspect(path: &str) -> Result<JavaInfo> {
+    let exe = PathBuf::from(path);
+    if !exe.is_file() {
+        return Err(Error::msg(format!("ไม่พบไฟล์ {path}")));
+    }
+    // ใช้ java.exe ถ้ามี เพราะ javaw บางรุ่นไม่พิมพ์ -version
+    let probe = if exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("javaw.exe"))
+        && exe.with_file_name("java.exe").exists()
+    {
+        exe.with_file_name("java.exe")
+    } else {
+        exe.clone()
+    };
+    let mut cmd = std::process::Command::new(&probe);
+    cmd.arg("-version");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| Error::msg(format!("รัน Java ไม่ได้: {e}")))?;
+    let text = String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
+    let first = text.lines().next().unwrap_or_default();
+    // บรรทัดแรก: openjdk version "21.0.7" 2025-04-15 LTS
+    let version = first
+        .split('"')
+        .nth(1)
+        .ok_or_else(|| Error::msg("ไฟล์นี้ไม่ใช่ Java"))?
+        .to_string();
+    let major = parse_major(&version).ok_or_else(|| Error::msg(format!("อ่านเวอร์ชัน Java ไม่ได้: {version}")))?;
+    Ok(JavaInfo {
+        path: path.to_string(),
+        version,
+        major,
+    })
+}
+
+/// หา Java ที่ติดตั้งไว้ในเครื่อง: JAVA_HOME, Program Files ของผู้ผลิตหลัก ๆ และ runtime ของ launcher เอง
+pub fn detect() -> Vec<JavaInfo> {
+    let mut homes: Vec<PathBuf> = Vec::new();
+    if let Ok(h) = std::env::var("JAVA_HOME") {
+        homes.push(PathBuf::from(h));
+    }
+    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        let Ok(pf) = std::env::var(var) else { continue };
+        for vendor in [
+            "Java",
+            "Eclipse Adoptium",
+            "Eclipse Foundation",
+            "Microsoft",
+            "Zulu",
+            "BellSoft",
+            "Amazon Corretto",
+            "Semeru",
+        ] {
+            if let Ok(it) = std::fs::read_dir(PathBuf::from(&pf).join(vendor)) {
+                homes.extend(it.flatten().map(|e| e.path()));
+            }
+        }
+    }
+    if let Ok(it) = std::fs::read_dir(paths::runtimes()) {
+        homes.extend(it.flatten().map(|e| e.path()));
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<JavaInfo> = homes
+        .into_iter()
+        .map(|h| h.join("bin").join("javaw.exe"))
+        .filter(|p| p.is_file())
+        .filter(|p| seen.insert(p.to_string_lossy().to_lowercase()))
+        .filter_map(|p| inspect(&p.to_string_lossy()).ok())
+        .collect();
+    out.sort_by(|a, b| b.major.cmp(&a.major));
+    out
+}
+
 pub fn javaw_path(component: &str) -> PathBuf {
     paths::runtimes().join(component).join("bin").join("javaw.exe")
 }
@@ -78,4 +183,18 @@ pub async fn ensure_runtime(
         return Err(Error::msg("ติดตั้ง Java ไม่สำเร็จ: ไม่พบ javaw.exe"));
     }
     Ok(javaw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_major;
+
+    #[test]
+    fn majors() {
+        assert_eq!(parse_major("1.8.0_51"), Some(8));
+        assert_eq!(parse_major("21.0.7"), Some(21));
+        assert_eq!(parse_major("17"), Some(17));
+        assert_eq!(parse_major("25-ea"), Some(25));
+        assert_eq!(parse_major("abc"), None);
+    }
 }

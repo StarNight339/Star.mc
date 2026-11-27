@@ -1,16 +1,17 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, Package, User } from "lucide-react";
+import { Check, ChevronDown, Package, Plus, Terminal, User } from "lucide-react";
 import { useParallax } from "../hooks/usePointer";
 import { PlayButton } from "../components/PlayButton";
 import { progressRatio, progressText, useGame } from "../store/game";
+import { selectedInstance, useData } from "../store/instances";
+import { useUi } from "../store/ui";
+import { Button, timeAgo } from "../components/ui";
 
 export function Home() {
-  const { version, username, setUsername, phase, progress, message, logs, play, loadVersions, versions } =
-    useGame();
-  useEffect(() => {
-    if (versions.length === 0) loadVersions();
-  }, [versions.length, loadVersions]);
+  const { username, setUsername, phase, progress, message, logs, play } = useGame();
+  const current = useData(selectedInstance);
+  const setPage = useUi((s) => s.setPage);
 
   const far = useParallax(8);
   const mid = useParallax(20);
@@ -48,23 +49,31 @@ export function Home() {
           transition={{ type: "spring", stiffness: 140, damping: 18, delay: 0.08 }}
           className="mt-8"
         >
-          {/* แผงที่มีปุ่ม: ไม่ใช้ tilt เพื่อให้ตำแหน่งคลิกนิ่ง */}
           <div className="glass inline-flex items-start gap-4 rounded-3xl p-4 pr-5">
-            <PlayButton
-              onClick={play}
-              disabled={!version || phase === "running"}
-              progress={phase === "installing" ? progressRatio(progress) : undefined}
-              label={phase === "running" ? "กำลังเล่น" : "เล่น"}
-              status={
-                phase === "installing"
-                  ? progressText(progress) ?? "กำลังเตรียม..."
-                  : phase === "error"
-                    ? message
-                    : undefined
-              }
-            />
+            {current ? (
+              <PlayButton
+                onClick={() => play(current.id)}
+                disabled={phase === "running"}
+                progress={phase === "installing" ? progressRatio(progress) : undefined}
+                label={phase === "running" ? "กำลังเล่น" : "เล่น"}
+                status={
+                  phase === "installing"
+                    ? (progressText(progress) ?? "กำลังเตรียม...")
+                    : phase === "error"
+                      ? message
+                      : undefined
+                }
+              />
+            ) : (
+              <div className="flex min-w-64 flex-col gap-2">
+                <Button variant="primary" className="py-4 text-lg" onClick={() => setPage("instances")}>
+                  <Plus size={20} /> สร้าง instance แรก
+                </Button>
+                <p className="text-xs text-muted">ยังไม่มี instance สร้างก่อนแล้วค่อยกดเล่น</p>
+              </div>
+            )}
             <div className="flex flex-col gap-2">
-              <VersionPicker />
+              <InstancePicker />
               <label className="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10 focus-within:ring-accent/60">
                 <User size={15} className="text-muted" />
                 <input
@@ -77,15 +86,32 @@ export function Home() {
               </label>
             </div>
           </div>
-          {phase === "error" && logs.length > 0 && <CrashLog lines={logs} />}
+          {phase === "error" && logs.length > 0 && (
+            <div className="mt-3 max-w-3xl">
+              <pre className="glass-strong max-h-40 overflow-auto rounded-xl p-3 text-[11px] leading-relaxed text-red-200 select-text">
+                {logs
+                  .slice(-30)
+                  .map((l) => l.line)
+                  .join("\n")}
+              </pre>
+              <button
+                onClick={() => setPage("console")}
+                className="mt-2 flex items-center gap-1 text-xs text-accent-2 hover:underline"
+              >
+                <Terminal size={13} /> เปิด Console ดู log ทั้งหมด
+              </button>
+            </div>
+          )}
         </motion.div>
       </div>
     </div>
   );
 }
 
-function VersionPicker() {
-  const { versions, version, setVersion, phase } = useGame();
+function InstancePicker() {
+  const { instances, select, selectedId } = useData();
+  const current = useData(selectedInstance);
+  const phase = useGame((s) => s.phase);
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
@@ -93,16 +119,18 @@ function VersionPicker() {
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
         transition={{ type: "spring", stiffness: 500, damping: 30 }}
-        disabled={phase === "installing"}
+        disabled={phase === "installing" || instances.length === 0}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-3 rounded-2xl bg-white/5 px-4 py-3 text-left ring-1 ring-white/10 hover:bg-white/10"
+        className="flex w-full min-w-52 items-center gap-3 rounded-2xl bg-white/5 px-4 py-3 text-left ring-1 ring-white/10 hover:bg-white/10 disabled:opacity-60"
       >
         <div className="grid size-9 place-items-center rounded-lg bg-white/10">
           <Package size={18} />
         </div>
-        <div className="text-sm">
-          <div className="text-xs text-muted">Vanilla</div>
-          <div className="font-semibold">{version || "กำลังโหลด..."}</div>
+        <div className="min-w-0 text-sm">
+          <div className="text-xs text-muted">
+            {current ? `${current.loader === "vanilla" ? "Vanilla" : current.loader} ${current.version}` : "Instance"}
+          </div>
+          <div className="max-w-40 truncate font-semibold">{current?.name ?? "ยังไม่มี"}</div>
         </div>
         <motion.span animate={{ rotate: open ? 180 : 0 }} className="ml-auto pl-2 text-muted">
           <ChevronDown size={16} />
@@ -111,24 +139,28 @@ function VersionPicker() {
       <AnimatePresence>
         {open && (
           <motion.ul
-            initial={{ opacity: 0, y: 8, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.96 }}
-            transition={{ type: "spring", stiffness: 500, damping: 32 }}
-            className="glass-strong absolute bottom-full left-0 z-50 mb-2 max-h-72 w-full overflow-y-auto rounded-xl p-1"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ type: "spring", stiffness: 500, damping: 34 }}
+            className="glass-strong absolute bottom-full left-0 z-50 mb-2 max-h-72 w-72 overflow-y-auto rounded-xl p-1"
           >
-            {versions.map((v) => (
-              <li key={v.id}>
+            {instances.map((i) => (
+              <li key={i.id}>
                 <button
                   onClick={() => {
-                    setVersion(v.id);
+                    select(i.id);
                     setOpen(false);
                   }}
-                  className={`w-full rounded-lg px-3 py-1.5 text-left text-sm hover:bg-white/10 ${
-                    v.id === version ? "text-accent-2" : ""
-                  }`}
+                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10"
                 >
-                  {v.id}
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate ${i.id === selectedId ? "text-accent-2" : ""}`}>{i.name}</span>
+                    <span className="block text-xs text-muted">
+                      {i.version} · {timeAgo(i.lastPlayed)}
+                    </span>
+                  </span>
+                  {i.id === selectedId && <Check size={14} className="text-accent-2" />}
                 </button>
               </li>
             ))}
@@ -136,13 +168,5 @@ function VersionPicker() {
         )}
       </AnimatePresence>
     </div>
-  );
-}
-
-function CrashLog({ lines }: { lines: string[] }) {
-  return (
-    <pre className="glass-strong mt-3 max-h-40 max-w-3xl overflow-auto rounded-xl p-3 text-[11px] leading-relaxed text-red-200 select-text">
-      {lines.slice(-40).join("\n")}
-    </pre>
   );
 }

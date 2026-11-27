@@ -2,12 +2,14 @@ mod commands;
 mod download;
 mod error;
 mod install;
+mod instance;
 mod java;
 mod launch;
 mod mojang;
 mod paths;
 mod progress;
 mod rules;
+mod settings;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -16,7 +18,18 @@ pub fn run() {
         .manage(commands::AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::list_versions,
-            commands::launch_game,
+            commands::list_instances,
+            commands::create_instance,
+            commands::update_instance,
+            commands::delete_instance,
+            commands::open_instance_folder,
+            commands::open_data_folder,
+            commands::get_settings,
+            commands::save_settings,
+            commands::system_info,
+            commands::detect_javas,
+            commands::check_java,
+            commands::launch_instance,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

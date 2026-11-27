@@ -1,12 +1,22 @@
+import { useEffect } from "react";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
 import { Home } from "./pages/Home";
+import { Instances } from "./pages/Instances";
+import { Settings } from "./pages/Settings";
+import { Console } from "./pages/Console";
 import { Placeholder } from "./pages/Placeholder";
 import { useUi } from "./store/ui";
+import { useData } from "./store/instances";
 
 export default function App() {
   const page = useUi((s) => s.page);
+  const loadAll = useData((s) => s.loadAll);
+  useEffect(() => {
+    loadAll().catch(console.error);
+  }, [loadAll]);
+
   return (
     // reducedMotion="user": ปิดแอนิเมชัน transform ให้อัตโนมัติถ้าผู้ใช้ตั้ง reduced motion
     <MotionConfig reducedMotion="user">
@@ -25,15 +35,12 @@ export default function App() {
                 transition={{ type: "spring", stiffness: 260, damping: 26 }}
               >
                 {page === "home" && <Home />}
-                {page === "instances" && (
-                  <Placeholder title="Instances" note="จัดการชุดเกมแต่ละชุด (milestone 3)" />
-                )}
+                {page === "instances" && <Instances />}
                 {page === "mods" && (
                   <Placeholder title="มอด" note="ค้นหาและติดตั้งจาก Modrinth (milestone 7)" />
                 )}
-                {page === "settings" && (
-                  <Placeholder title="ตั้งค่า" note="RAM, Java และอื่น ๆ (milestone 3)" />
-                )}
+                {page === "console" && <Console />}
+                {page === "settings" && <Settings />}
               </motion.div>
             </AnimatePresence>
           </main>

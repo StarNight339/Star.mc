@@ -158,7 +158,6 @@ pub struct LibDownloads {
 #[serde(rename_all = "camelCase")]
 pub struct JavaVersion {
     pub component: String,
-    #[allow(dead_code)] // ใช้ในหน้าตั้งค่า Java (milestone 3)
     pub major_version: u32,
 }
 

@@ -15,6 +15,42 @@ export interface VersionList {
   versions: VersionEntry[];
 }
 
+export interface Instance {
+  id: string;
+  name: string;
+  version: string;
+  loader: string;
+  /** null = ใช้ค่าจากตั้งค่าหลัก */
+  ramMb: number | null;
+  javaPath: string | null;
+  jvmArgs: string;
+  width: number | null;
+  height: number | null;
+  created: number;
+  lastPlayed: number | null;
+}
+
+export interface Settings {
+  ramMb: number;
+  javaPath: string | null;
+  jvmArgs: string;
+  width: number | null;
+  height: number | null;
+  minimizeOnLaunch: boolean;
+  showSnapshots: boolean;
+}
+
+export interface SystemInfo {
+  totalRamMb: number;
+  dataDir: string;
+}
+
+export interface JavaInfo {
+  path: string;
+  version: string;
+  major: number;
+}
+
 export type Stage =
   | "meta"
   | "libraries"
@@ -37,8 +73,23 @@ export interface LogLine {
 
 export const api = {
   listVersions: (snapshots = false) => invoke<VersionList>("list_versions", { snapshots }),
-  launchGame: (version: string, username: string, ramMb: number) =>
-    invoke<void>("launch_game", { version, username, ramMb }),
+
+  listInstances: () => invoke<Instance[]>("list_instances"),
+  createInstance: (name: string, version: string) =>
+    invoke<Instance>("create_instance", { name, version }),
+  updateInstance: (instance: Instance) => invoke<Instance>("update_instance", { instance }),
+  deleteInstance: (id: string) => invoke<void>("delete_instance", { id }),
+  openInstanceFolder: (id: string) => invoke<void>("open_instance_folder", { id }),
+  openDataFolder: () => invoke<void>("open_data_folder"),
+
+  getSettings: () => invoke<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
+  systemInfo: () => invoke<SystemInfo>("system_info"),
+  detectJavas: () => invoke<JavaInfo[]>("detect_javas"),
+  checkJava: (path: string) => invoke<JavaInfo>("check_java", { path }),
+
+  launchInstance: (id: string, username: string) =>
+    invoke<void>("launch_instance", { id, username }),
 };
 
 export const events = {
@@ -46,8 +97,10 @@ export const events = {
     listen<ProgressEvent>("install-progress", (e) => cb(e.payload)),
   onLog: (cb: (e: LogLine) => void): Promise<UnlistenFn> =>
     listen<LogLine>("game-log", (e) => cb(e.payload)),
-  onExit: (cb: (code: number | null) => void): Promise<UnlistenFn> =>
-    listen<{ code: number | null }>("game-exit", (e) => cb(e.payload.code)),
+  onExit: (cb: (code: number | null, instanceId: string) => void): Promise<UnlistenFn> =>
+    listen<{ code: number | null; instanceId: string }>("game-exit", (e) =>
+      cb(e.payload.code, e.payload.instanceId),
+    ),
 };
 
 export const stageLabel: Record<Stage, string> = {

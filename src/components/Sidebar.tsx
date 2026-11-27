@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Boxes, Home, Puzzle, Settings, Sparkles, UserRound } from "lucide-react";
+import { Boxes, Home, Puzzle, Settings, Sparkles, Terminal, UserRound } from "lucide-react";
 import { Page, useUi } from "../store/ui";
 
 const items: { id: Page; label: string; icon: typeof Home }[] = [
   { id: "home", label: "หน้าแรก", icon: Home },
   { id: "instances", label: "Instances", icon: Boxes },
   { id: "mods", label: "มอด", icon: Puzzle },
+  { id: "console", label: "Console", icon: Terminal },
 ];
 
 const spring = { type: "spring", stiffness: 500, damping: 30 } as const;

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type Page = "home" | "instances" | "mods" | "settings";
+export type Page = "home" | "instances" | "mods" | "console" | "settings";
 
 interface UiState {
   page: Page;
