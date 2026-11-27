@@ -1,0 +1,44 @@
+import { AnimatePresence, motion, MotionConfig } from "motion/react";
+import { TitleBar } from "./components/TitleBar";
+import { Sidebar } from "./components/Sidebar";
+import { Home } from "./pages/Home";
+import { Placeholder } from "./pages/Placeholder";
+import { useUi } from "./store/ui";
+
+export default function App() {
+  const page = useUi((s) => s.page);
+  return (
+    // reducedMotion="user": ปิดแอนิเมชัน transform ให้อัตโนมัติถ้าผู้ใช้ตั้ง reduced motion
+    <MotionConfig reducedMotion="user">
+      <div className="app-ambient flex h-full flex-col">
+        <TitleBar />
+        <div className="flex min-h-0 flex-1">
+          <Sidebar />
+          <main className="relative m-2 min-w-0 flex-1 overflow-hidden rounded-2xl border border-white/5">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={page}
+                className="absolute inset-0 overflow-y-auto"
+                initial={{ opacity: 0, y: 24, scale: 0.98, filter: "blur(6px)" }}
+                animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+                exit={{ opacity: 0, y: -16, scale: 0.98, filter: "blur(6px)" }}
+                transition={{ type: "spring", stiffness: 260, damping: 26 }}
+              >
+                {page === "home" && <Home />}
+                {page === "instances" && (
+                  <Placeholder title="Instances" note="จัดการชุดเกมแต่ละชุด (milestone 3)" />
+                )}
+                {page === "mods" && (
+                  <Placeholder title="มอด" note="ค้นหาและติดตั้งจาก Modrinth (milestone 7)" />
+                )}
+                {page === "settings" && (
+                  <Placeholder title="ตั้งค่า" note="RAM, Java และอื่น ๆ (milestone 3)" />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </main>
+        </div>
+      </div>
+    </MotionConfig>
+  );
+}
