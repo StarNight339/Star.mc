@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Package, Plus, Terminal, User } from "lucide-react";
+import { Check, ChevronDown, LogIn, Package, Plus, Terminal, User } from "lucide-react";
+import { activeAccount, useAccounts } from "../store/accounts";
+import { SkinHead } from "../components/Accounts";
 import { useParallax } from "../hooks/usePointer";
 import { PlayButton } from "../components/PlayButton";
 import { progressRatio, progressText, useGame } from "../store/game";
@@ -12,6 +14,8 @@ export function Home() {
   const { username, setUsername, phase, progress, message, logs, play } = useGame();
   const current = useData(selectedInstance);
   const setPage = useUi((s) => s.setPage);
+  const account = useAccounts(activeAccount);
+  const openAccounts = useAccounts((s) => s.openModal);
 
   const far = useParallax(8);
   const mid = useParallax(20);
@@ -74,16 +78,30 @@ export function Home() {
             )}
             <div className="flex flex-col gap-2">
               <InstancePicker />
-              <label className="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10 focus-within:ring-accent/60">
-                <User size={15} className="text-muted" />
-                <input
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  maxLength={16}
-                  placeholder="ชื่อผู้เล่น (dev)"
-                  className="w-40 bg-transparent text-sm outline-none placeholder:text-muted"
-                />
-              </label>
+              {account ? (
+                <button
+                  onClick={() => openAccounts(true)}
+                  className="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-2 text-left text-sm ring-1 ring-white/10 hover:bg-white/10"
+                >
+                  <SkinHead url={account.skinUrl} size={20} />
+                  <span className="max-w-36 truncate font-medium">{account.name}</span>
+                </button>
+              ) : import.meta.env.DEV ? (
+                <label className="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10 focus-within:ring-accent/60">
+                  <User size={15} className="text-muted" />
+                  <input
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    maxLength={16}
+                    placeholder="ชื่อผู้เล่น (dev)"
+                    className="w-40 bg-transparent text-sm outline-none placeholder:text-muted"
+                  />
+                </label>
+              ) : (
+                <Button onClick={() => openAccounts(true)}>
+                  <LogIn size={15} /> ล็อกอิน Microsoft
+                </Button>
+              )}
             </div>
           </div>
           {phase === "error" && logs.length > 0 && (

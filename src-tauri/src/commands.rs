@@ -1,4 +1,6 @@
 //! คำสั่งที่ UI เรียกผ่าน invoke()
+use crate::accounts::{self, PublicAccount};
+use crate::auth;
 use crate::error::{Error, Result};
 use crate::instance::{self, Instance};
 use crate::java::{self, JavaInfo};
@@ -19,6 +21,8 @@ use tokio::process::Command;
 pub struct AppState {
     pub http: reqwest::Client,
     pub game_running: Arc<AtomicBool>,
+    /// กดยกเลิกการล็อกอินที่ค้างรอเบราว์เซอร์อยู่
+    pub login_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl AppState {
@@ -30,6 +34,7 @@ impl AppState {
         Self {
             http,
             game_running: Arc::new(AtomicBool::new(false)),
+            login_cancel: std::sync::Mutex::new(None),
         }
     }
 }
@@ -181,6 +186,65 @@ pub async fn check_java(path: String) -> Result<JavaInfo> {
     blocking(move || java::inspect(&path)).await
 }
 
+// ---------- บัญชี Microsoft ----------
+
+#[tauri::command]
+pub async fn list_accounts() -> Vec<PublicAccount> {
+    accounts::list().await
+}
+
+#[tauri::command]
+pub async fn login_microsoft(app: AppHandle, state: State<'_, AppState>) -> Result<PublicAccount> {
+    let client_id = accounts::client_id()?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    *state.login_cancel.lock().unwrap() = Some(tx);
+    let status = |s: &str| {
+        let _ = app.emit("login-status", s.to_string());
+    };
+
+    let flow = async {
+        status("เปิดเบราว์เซอร์แล้ว — ล็อกอินบัญชี Microsoft ในหน้าเว็บ");
+        let (code, verifier, redirect) = auth::authorize_interactive(&client_id, |url| {
+            tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| Error::msg(format!("เปิดเบราว์เซอร์ไม่ได้: {e}")))
+        })
+        .await?;
+        status("กำลังยืนยันกับ Microsoft");
+        let (ms_access, ms_refresh) = auth::exchange_code(&state.http, &client_id, &code, &verifier, &redirect).await?;
+        status("กำลังเข้าสู่ระบบ Xbox Live และ Minecraft");
+        let session = auth::minecraft_session(&state.http, &ms_access, ms_refresh).await?;
+        accounts::upsert(session).await
+    };
+
+    let result = tokio::select! {
+        r = flow => r,
+        _ = rx => Err(Error::msg("ยกเลิกการล็อกอินแล้ว")),
+    };
+    state.login_cancel.lock().unwrap().take();
+    // ดึง launcher กลับมาด้านหน้าหลังล็อกอินในเบราว์เซอร์
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    result
+}
+
+#[tauri::command]
+pub fn cancel_login(state: State<'_, AppState>) {
+    if let Some(tx) = state.login_cancel.lock().unwrap().take() {
+        let _ = tx.send(());
+    }
+}
+
+#[tauri::command]
+pub async fn remove_account(uuid: String) -> Result<()> {
+    accounts::remove(&uuid).await
+}
+
+#[tauri::command]
+pub async fn set_active_account(uuid: String) -> Result<()> {
+    accounts::set_active(&uuid).await
+}
+
 // ---------- เปิดเกม ----------
 
 /// UUID แบบออฟไลน์ตามที่ Minecraft ใช้: md5("OfflinePlayer:<ชื่อ>") เวอร์ชัน 3
@@ -198,29 +262,48 @@ pub async fn launch_instance(
     id: String,
     username: String,
 ) -> Result<()> {
-    // ระหว่างที่ยังไม่มีระบบล็อกอิน Microsoft (milestone 4) อนุญาตชื่อออฟไลน์เฉพาะ debug build
-    if !cfg!(debug_assertions) {
-        return Err(Error::msg("กรุณาล็อกอินด้วยบัญชี Microsoft"));
-    }
-    let name = username.trim();
-    if name.is_empty()
-        || name.len() > 16
-        || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
-        return Err(Error::msg("ชื่อผู้เล่นต้องเป็น a-z, 0-9 หรือ _ ไม่เกิน 16 ตัว"));
-    }
     if state.game_running.swap(true, Ordering::SeqCst) {
         return Err(Error::msg("เกมกำลังทำงานอยู่แล้ว"));
     }
-
-    let result = prepare_and_spawn(&app, &state, &id, name).await;
+    let result = async {
+        let account = resolve_account(&state, &username).await?;
+        prepare_and_spawn(&app, &state, &id, account).await
+    }
+    .await;
     if result.is_err() {
         state.game_running.store(false, Ordering::SeqCst);
     }
     result
 }
 
-async fn prepare_and_spawn(app: &AppHandle, state: &AppState, id: &str, name: &str) -> Result<()> {
+/// บัญชีที่ใช้เปิดเกม: บัญชี Microsoft ที่เลือกไว้ หรือ (เฉพาะ debug build) ชื่อออฟไลน์
+async fn resolve_account(state: &AppState, offline_name: &str) -> Result<Account> {
+    if let Some(acc) = accounts::active(&state.http).await? {
+        return Ok(Account {
+            username: acc.name,
+            uuid: acc.uuid,
+            access_token: acc.mc_token,
+            xuid: acc.xuid,
+            user_type: "msa".into(),
+        });
+    }
+    if !cfg!(debug_assertions) {
+        return Err(Error::msg("กรุณาล็อกอินด้วยบัญชี Microsoft ก่อนเล่น"));
+    }
+    let name = offline_name.trim();
+    if name.is_empty() || name.len() > 16 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(Error::msg("ชื่อผู้เล่นต้องเป็น a-z, 0-9 หรือ _ ไม่เกิน 16 ตัว"));
+    }
+    Ok(Account {
+        username: name.to_string(),
+        uuid: offline_uuid(name),
+        access_token: "0".into(),
+        xuid: "0".into(),
+        user_type: "legacy".into(),
+    })
+}
+
+async fn prepare_and_spawn(app: &AppHandle, state: &AppState, id: &str, account: Account) -> Result<()> {
     let mut inst = {
         let id = id.to_string();
         blocking(move || instance::load(&id)).await?
@@ -265,13 +348,7 @@ async fn prepare_and_spawn(app: &AppHandle, state: &AppState, id: &str, name: &s
         _ => None,
     };
     let opts = LaunchOptions {
-        account: Account {
-            username: name.to_string(),
-            uuid: offline_uuid(name),
-            access_token: "0".into(),
-            xuid: "0".into(),
-            user_type: "legacy".into(),
-        },
+        account,
         ram_mb: inst.ram_mb.unwrap_or(cfg.ram_mb).clamp(512, 65536),
         game_dir: game_dir.clone(),
         resolution,

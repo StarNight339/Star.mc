@@ -1,3 +1,5 @@
+mod accounts;
+mod auth;
 mod commands;
 mod download;
 mod error;
@@ -9,6 +11,7 @@ mod mojang;
 mod paths;
 mod progress;
 mod rules;
+mod secure;
 mod settings;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -30,6 +33,11 @@ pub fn run() {
             commands::detect_javas,
             commands::check_java,
             commands::launch_instance,
+            commands::list_accounts,
+            commands::login_microsoft,
+            commands::cancel_login,
+            commands::remove_account,
+            commands::set_active_account,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

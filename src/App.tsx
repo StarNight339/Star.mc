@@ -9,13 +9,17 @@ import { Console } from "./pages/Console";
 import { Placeholder } from "./pages/Placeholder";
 import { useUi } from "./store/ui";
 import { useData } from "./store/instances";
+import { useAccounts } from "./store/accounts";
+import { AccountsModal } from "./components/Accounts";
 
 export default function App() {
   const page = useUi((s) => s.page);
   const loadAll = useData((s) => s.loadAll);
+  const refreshAccounts = useAccounts((s) => s.refresh);
   useEffect(() => {
     loadAll().catch(console.error);
-  }, [loadAll]);
+    refreshAccounts().catch(console.error);
+  }, [loadAll, refreshAccounts]);
 
   return (
     // reducedMotion="user": ปิดแอนิเมชัน transform ให้อัตโนมัติถ้าผู้ใช้ตั้ง reduced motion
@@ -45,6 +49,7 @@ export default function App() {
             </AnimatePresence>
           </main>
         </div>
+        <AccountsModal />
       </div>
     </MotionConfig>
   );

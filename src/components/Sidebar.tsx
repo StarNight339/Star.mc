@@ -2,6 +2,8 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Boxes, Home, Puzzle, Settings, Sparkles, Terminal, UserRound } from "lucide-react";
 import { Page, useUi } from "../store/ui";
+import { activeAccount, useAccounts } from "../store/accounts";
+import { SkinHead } from "./Accounts";
 
 const items: { id: Page; label: string; icon: typeof Home }[] = [
   { id: "home", label: "หน้าแรก", icon: Home },
@@ -36,9 +38,43 @@ export function Sidebar() {
           active={page === "settings"}
           onClick={() => setPage("settings")}
         />
-        <NavIcon id="account" label="ล็อกอิน Microsoft" icon={UserRound} active={false} onClick={() => {}} />
+        <AccountButton />
       </div>
     </nav>
+  );
+}
+
+function AccountButton() {
+  const account = useAccounts(activeAccount);
+  const openModal = useAccounts((s) => s.openModal);
+  const [hover, setHover] = useState(false);
+  const label = account ? account.name : "ล็อกอิน Microsoft";
+  return (
+    <div className="relative" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
+      <motion.button
+        aria-label={label}
+        onClick={() => openModal(true)}
+        whileHover={{ scale: 1.08 }}
+        whileTap={{ scale: 0.92 }}
+        transition={spring}
+        className="grid size-11 place-items-center rounded-xl text-muted hover:text-text"
+      >
+        {account ? <SkinHead url={account.skinUrl} size={28} /> : <UserRound size={20} />}
+      </motion.button>
+      <AnimatePresence>
+        {hover && (
+          <motion.div
+            initial={{ opacity: 0, x: -6, scale: 0.9 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -6, scale: 0.9 }}
+            transition={{ type: "spring", stiffness: 600, damping: 32 }}
+            className="glass-strong pointer-events-none absolute left-full top-1/2 z-50 ml-3 -translate-y-1/2 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium"
+          >
+            {label}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 

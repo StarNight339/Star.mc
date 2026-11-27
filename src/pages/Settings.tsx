@@ -86,6 +86,20 @@ export function Settings() {
         </Field>
       </Section>
 
+      <Section title="บัญชี (สำหรับนักพัฒนา)">
+        <Field
+          label="Azure Client ID"
+          hint="ได้จาก App Registration ที่ portal.azure.com (Personal Microsoft accounts, redirect http://localhost) และต้องได้รับอนุมัติจาก Mojang ก่อนจึงจะล็อกอินได้"
+        >
+          <input
+            value={draft.msClientId ?? ""}
+            onChange={(e) => patch({ msClientId: e.target.value.trim() || null })}
+            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+            className={`${inputClass} font-mono`}
+          />
+        </Field>
+      </Section>
+
       <Section title="Launcher">
         <Toggle
           label="ย่อ launcher ตอนเกมเปิด แล้วเด้งกลับมาตอนปิดเกม"

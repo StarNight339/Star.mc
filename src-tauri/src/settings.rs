@@ -15,6 +15,8 @@ pub struct Settings {
     /// ย่อหน้าต่าง launcher ตอนเกมเปิด และเด้งกลับมาตอนเกมปิด
     pub minimize_on_launch: bool,
     pub show_snapshots: bool,
+    /// Azure App Registration Client ID (ถ้าไม่ได้ฝังไว้ตอน build)
+    pub ms_client_id: Option<String>,
 }
 
 impl Default for Settings {
@@ -27,6 +29,7 @@ impl Default for Settings {
             height: None,
             minimize_on_launch: true,
             show_snapshots: false,
+            ms_client_id: None,
         }
     }
 }

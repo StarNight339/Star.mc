@@ -38,6 +38,14 @@ export interface Settings {
   height: number | null;
   minimizeOnLaunch: boolean;
   showSnapshots: boolean;
+  msClientId: string | null;
+}
+
+export interface Account {
+  uuid: string;
+  name: string;
+  skinUrl: string | null;
+  active: boolean;
 }
 
 export interface SystemInfo {
@@ -90,9 +98,17 @@ export const api = {
 
   launchInstance: (id: string, username: string) =>
     invoke<void>("launch_instance", { id, username }),
+
+  listAccounts: () => invoke<Account[]>("list_accounts"),
+  loginMicrosoft: () => invoke<Account>("login_microsoft"),
+  cancelLogin: () => invoke<void>("cancel_login"),
+  removeAccount: (uuid: string) => invoke<void>("remove_account", { uuid }),
+  setActiveAccount: (uuid: string) => invoke<void>("set_active_account", { uuid }),
 };
 
 export const events = {
+  onLoginStatus: (cb: (text: string) => void): Promise<UnlistenFn> =>
+    listen<string>("login-status", (e) => cb(e.payload)),
   onProgress: (cb: (e: ProgressEvent) => void): Promise<UnlistenFn> =>
     listen<ProgressEvent>("install-progress", (e) => cb(e.payload)),
   onLog: (cb: (e: LogLine) => void): Promise<UnlistenFn> =>
