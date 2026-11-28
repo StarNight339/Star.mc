@@ -12,6 +12,7 @@ import { useData } from "./store/instances";
 import { useAccounts } from "./store/accounts";
 import { AccountsModal } from "./components/Accounts";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { UpdateBanner } from "./components/UpdateBanner";
 
 export default function App() {
   const page = useUi((s) => s.page);
@@ -51,6 +52,7 @@ export default function App() {
           </main>
         </div>
         <AccountsModal />
+        <UpdateBanner />
       </div>
     </MotionConfig>
   );

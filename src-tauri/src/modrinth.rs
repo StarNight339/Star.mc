@@ -79,6 +79,13 @@ pub struct Hit {
     pub author: String,
     pub icon_url: Option<String>,
     pub downloads: u64,
+    /// "required" | "optional" | "unsupported" | "unknown"
+    pub client_side: String,
+    pub server_side: String,
+}
+
+fn side(v: &Value) -> String {
+    v.as_str().unwrap_or("unknown").to_string()
 }
 
 #[derive(Serialize, Debug)]
@@ -137,6 +144,8 @@ pub async fn search(
             author: h["author"].as_str().unwrap_or_default().into(),
             icon_url: h["icon_url"].as_str().filter(|s| !s.is_empty()).map(String::from),
             downloads: h["downloads"].as_u64().unwrap_or(0),
+            client_side: side(&h["client_side"]),
+            server_side: side(&h["server_side"]),
         })
         .collect();
     Ok(SearchResult { hits, total: v["total_hits"].as_u64().unwrap_or(0) })
@@ -158,6 +167,8 @@ pub struct Installed {
     pub update: Option<String>,
     /// ติดตั้งโดย modpack (จัดการผ่าน modpack เท่านั้น)
     pub managed: bool,
+    pub client_side: Option<String>,
+    pub server_side: Option<String>,
 }
 
 /// ชื่อไฟล์ต้องไม่มีตัวคั่น path (กันการลบ/ย้ายไฟล์นอกโฟลเดอร์)
@@ -223,6 +234,8 @@ pub async fn list_installed(http: &reqwest::Client, inst: &Instance, kind: Kind)
             version: None,
             update: None,
             managed: managed.contains(&format!("{}/{name}", kind.folder())),
+            client_side: None,
+            server_side: None,
         })
         .collect();
     if files.is_empty() {
@@ -265,6 +278,8 @@ pub async fn list_installed(http: &reqwest::Client, inst: &Instance, kind: Kind)
         if let Some(p) = pid.as_ref().and_then(|id| projects.get(id)) {
             item.title = p["title"].as_str().map(String::from);
             item.icon_url = p["icon_url"].as_str().filter(|s| !s.is_empty()).map(String::from);
+            item.client_side = Some(side(&p["client_side"]));
+            item.server_side = Some(side(&p["server_side"]));
         }
         item.project_id = pid;
         item.version = v["version_number"].as_str().map(String::from);

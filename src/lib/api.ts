@@ -96,7 +96,12 @@ export interface ModHit {
   author: string;
   iconUrl: string | null;
   downloads: number;
+  clientSide: Side;
+  serverSide: Side;
 }
+
+/** ต้องลงฝั่งไหน (ข้อมูลจาก Modrinth) */
+export type Side = "required" | "optional" | "unsupported" | "unknown";
 
 export interface ModSearch {
   hits: ModHit[];
@@ -113,6 +118,8 @@ export interface InstalledMod {
   update: string | null;
   /** ติดตั้งโดย modpack */
   managed: boolean;
+  clientSide: Side | null;
+  serverSide: Side | null;
 }
 
 export interface Account {

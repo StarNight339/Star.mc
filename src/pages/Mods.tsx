@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, events, InstalledMod, loaderNames, ModHit, ModKind, ProgressEvent } from "../lib/api";
+import { api, events, InstalledMod, loaderNames, ModHit, ModKind, ProgressEvent, Side } from "../lib/api";
 import { selectedInstance, useData } from "../store/instances";
 import { progressText, useGame } from "../store/game";
 import { useUi } from "../store/ui";
@@ -36,6 +36,45 @@ const sorts = [
 
 function compact(n: number) {
   return Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+}
+
+/** inputClass แต่ไม่บังคับเต็มความกว้าง — ใช้กับ select ที่ต้องกำหนดขนาดเอง */
+const selectClass = inputClass.replace("w-full ", "") + " cursor-pointer";
+
+const used = (s: Side | null) => s === "required" || s === "optional";
+
+/** ป้าย Client / Server: บอกว่ามอดต้องลงฝั่งไหน (ทึบ = จำเป็น, เส้นประ = ไม่บังคับ) */
+function SideTags({ client, server }: { client: Side | null; server: Side | null }) {
+  const c = used(client);
+  const s = used(server);
+  if (!c && !s) return null;
+  const hint =
+    c && !s
+      ? "ลงฝั่งผู้เล่นอย่างเดียว — ไม่ต้องลงที่เซิร์ฟเวอร์"
+      : s && !c
+        ? "ลงที่เซิร์ฟเวอร์อย่างเดียว — ผู้เล่นไม่ต้องลง"
+        : client === "required" && server === "required"
+          ? "ต้องลงทั้งฝั่งผู้เล่นและเซิร์ฟเวอร์"
+          : client === "required"
+            ? "ต้องลงฝั่งผู้เล่น — ลงที่เซิร์ฟเวอร์ด้วยก็ได้ (ไม่บังคับ)"
+            : server === "required"
+              ? "ต้องลงที่เซิร์ฟเวอร์ — ฝั่งผู้เล่นลงด้วยก็ได้ (ไม่บังคับ)"
+              : "ลงฝั่งไหนก็ได้ (ไม่บังคับทั้งสองฝั่ง)";
+  const tag = (label: string, side: Side | null, color: string) => (
+    <span
+      className={`rounded-md px-1.5 py-px text-[10px] font-medium ${color} ${
+        side === "required" ? "ring-1 ring-current/30" : "border border-dashed border-current/40 opacity-75"
+      }`}
+    >
+      {label}
+    </span>
+  );
+  return (
+    <span className="flex shrink-0 items-center gap-1" title={hint}>
+      {c && tag("Client", client, "bg-sky-400/10 text-sky-300")}
+      {s && tag("Server", server, "bg-amber-400/10 text-amber-300")}
+    </span>
+  );
 }
 
 function ModIcon({ url, size = 40 }: { url: string | null; size?: number }) {
@@ -138,7 +177,7 @@ export function Mods() {
         <select
           value={inst.id}
           onChange={(e) => select(e.target.value)}
-          className={`${inputClass} w-auto max-w-64 cursor-pointer`}
+          className={`${selectClass} max-w-64`}
           aria-label="instance"
         >
           {instances.map((i) => (
@@ -239,6 +278,7 @@ export function Mods() {
               loading={loading}
               busy={busy}
               locked={gameRunning}
+              showSides={kind === "mod"}
               onBrowse={() => setView("browse")}
               onToggle={(m) => run(m.file, () => api.setModEnabled(inst.id, kind, m.file, !m.enabled))}
               onUpdate={(m) => run(m.file, () => api.updateMod(inst.id, kind, m.file))}
@@ -266,6 +306,7 @@ function InstalledList({
   loading,
   busy,
   locked,
+  showSides,
   onBrowse,
   onToggle,
   onUpdate,
@@ -275,6 +316,7 @@ function InstalledList({
   loading: boolean;
   busy: Set<string>;
   locked: boolean;
+  showSides: boolean;
   onBrowse: () => void;
   onToggle: (m: InstalledMod) => void;
   onUpdate: (m: InstalledMod) => void;
@@ -313,6 +355,7 @@ function InstalledList({
                 {m.managed && (
                   <span className="shrink-0 rounded-full bg-accent-2/15 px-2 py-0.5 text-[10px] text-accent-2">modpack</span>
                 )}
+                {showSides && <SideTags client={m.clientSide} server={m.serverSide} />}
               </div>
               <div className="truncate text-xs text-muted" title={m.file}>
                 {m.version ?? m.file}
@@ -436,18 +479,24 @@ function Browse({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex gap-2">
-        <label className="flex flex-1 items-center gap-2 rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10 focus-within:ring-accent/60">
-          <Search size={15} className="text-muted" />
+        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10 focus-within:ring-accent/60">
+          <Search size={15} className="shrink-0 text-muted" />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={`ค้นหา ${placeholder}`}
-            className="w-full bg-transparent text-sm outline-none placeholder:text-muted"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
           />
-          {loading && <Loader2 size={15} className="animate-spin text-muted" />}
+          {/* จองที่ไว้ตลอด ช่องค้นหาจะได้ไม่ขยับตอนโหลด */}
+          <Loader2 size={15} className={`shrink-0 animate-spin text-muted ${loading ? "" : "invisible"}`} />
         </label>
-        <select value={sort} onChange={(e) => setSort(e.target.value)} className={`${inputClass} w-auto cursor-pointer`}>
+        <select
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+          className={`${selectClass} w-44 shrink-0`}
+          aria-label="เรียงตาม"
+        >
           {sorts.map((s) => (
             <option key={s.id} value={s.id} className="bg-[#14172a]">
               {s.label}
@@ -490,8 +539,11 @@ function Browse({
                     </div>
                     <p className="mt-0.5 line-clamp-2 text-xs text-muted">{h.description}</p>
                     <div className="mt-auto flex items-center justify-between pt-2">
-                      <span className="flex items-center gap-1 text-[11px] text-muted">
-                        <Download size={11} /> {compact(h.downloads)}
+                      <span className="flex items-center gap-2 text-[11px] text-muted">
+                        <span className="flex items-center gap-1">
+                          <Download size={11} /> {compact(h.downloads)}
+                        </span>
+                        {kind === "mod" && <SideTags client={h.clientSide} server={h.serverSide} />}
                       </span>
                       {have ? (
                         <span className="flex items-center gap-1 text-xs text-emerald-300">

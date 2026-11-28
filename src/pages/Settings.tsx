@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, FolderOpen } from "lucide-react";
+import { Check, Download, FolderOpen, RefreshCw } from "lucide-react";
+import { getVersion } from "@tauri-apps/api/app";
+import { useUpdater } from "../store/updater";
 import { api, Settings as SettingsT } from "../lib/api";
 import { useData } from "../store/instances";
 import { Button, Field, inputClass, JavaSelect, RamSlider, ResolutionInput, Toggle } from "../components/ui";
@@ -120,7 +122,47 @@ export function Settings() {
             <FolderOpen size={15} /> เปิด
           </Button>
         </div>
+        <UpdateRow />
       </Section>
+    </div>
+  );
+}
+
+function UpdateRow() {
+  const { status, update, error, check, install } = useUpdater();
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    getVersion().then(setVersion).catch(() => {});
+  }, []);
+
+  const text =
+    status === "checking"
+      ? "กำลังตรวจหาอัปเดต..."
+      : status === "none"
+        ? "เป็นเวอร์ชันล่าสุดแล้ว"
+        : status === "available" || status === "downloading"
+          ? `มีเวอร์ชันใหม่ ${update?.version}`
+          : status === "error"
+            ? `ตรวจไม่สำเร็จ: ${error}`
+            : "อัปเดตอัตโนมัติจาก GitHub Releases";
+
+  return (
+    <div className="flex items-center justify-between gap-4 text-sm">
+      <span className="min-w-0">
+        <span className="block">Star.mc {version}</span>
+        <span className={`block truncate text-xs ${status === "error" ? "text-red-300" : "text-muted"}`} title={text}>
+          {text}
+        </span>
+      </span>
+      {update && (status === "available" || status === "downloading") ? (
+        <Button variant="primary" disabled={status === "downloading"} onClick={install}>
+          <Download size={15} /> {status === "downloading" ? "กำลังอัปเดต" : "อัปเดต"}
+        </Button>
+      ) : (
+        <Button disabled={status === "checking"} onClick={check}>
+          <RefreshCw size={15} className={status === "checking" ? "animate-spin" : ""} /> ตรวจหาอัปเดต
+        </Button>
+      )}
     </div>
   );
 }

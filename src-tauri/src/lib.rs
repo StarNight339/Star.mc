@@ -36,6 +36,8 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // อัปเดต launcher เอง: อ่าน latest.json จาก GitHub Releases แล้วตรวจลายเซ็นก่อนติดตั้ง
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(commands::AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::list_versions,
