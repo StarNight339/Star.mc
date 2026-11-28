@@ -139,13 +139,13 @@ pub async fn apply(
         "forge" | "neoforge" => run_installer(http, loader, &base.id, lv, javaw, log).await?,
         other => return Err(Error::msg(format!("ไม่รู้จัก mod loader: {other}"))),
     };
-    if let Some(parent) = &child.inherits_from {
-        if parent != &base.id {
-            return Err(Error::msg(format!(
-                "{loader} {lv} สร้างมาสำหรับ Minecraft {parent} ไม่ใช่ {}",
-                base.id
-            )));
-        }
+    if let Some(parent) = &child.inherits_from
+        && parent != &base.id
+    {
+        return Err(Error::msg(format!(
+            "{loader} {lv} สร้างมาสำหรับ Minecraft {parent} ไม่ใช่ {}",
+            base.id
+        )));
     }
     Ok(VersionJson::merge_inherited(base, child))
 }

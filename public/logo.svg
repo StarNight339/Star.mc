@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1a1d33"/>
+      <stop offset="1" stop-color="#0b0d17"/>
+    </linearGradient>
+    <linearGradient id="star" x1="0.15" y1="0.1" x2="0.85" y2="0.9">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="0.5" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#8b5cf6" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#bg)"/>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="8"/>
+  <circle cx="512" cy="530" r="330" fill="url(#glow)"/>
+  <path d="M512 170 C 540 400, 624 484, 854 512 C 624 540, 540 624, 512 854 C 484 624, 400 540, 170 512 C 400 484, 484 400, 512 170 Z" fill="url(#star)"/>
+  <path d="M770 178 C 778 236, 798 256, 856 264 C 798 272, 778 292, 770 350 C 762 292, 742 272, 684 264 C 742 256, 762 236, 770 178 Z" fill="#22d3ee"/>
+  <circle cx="262" cy="790" r="22" fill="#a78bfa" opacity="0.85"/>
+</svg>

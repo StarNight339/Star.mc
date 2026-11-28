@@ -92,10 +92,10 @@ pub fn list() -> Result<Vec<Instance>> {
     if let Ok(entries) = std::fs::read_dir(&root) {
         for e in entries.flatten() {
             let path = e.path().join(FILE);
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                if let Ok(inst) = serde_json::from_str::<Instance>(&text) {
-                    out.push(inst);
-                }
+            if let Ok(text) = std::fs::read_to_string(&path)
+                && let Ok(inst) = serde_json::from_str::<Instance>(&text)
+            {
+                out.push(inst);
             }
         }
     }

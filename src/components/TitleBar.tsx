@@ -9,7 +9,8 @@ export function TitleBar() {
       data-tauri-drag-region
       className="relative z-30 flex h-9 shrink-0 items-center justify-between border-b border-white/5 bg-white/[0.03] pl-4 backdrop-blur-xl"
     >
-      <span data-tauri-drag-region className="text-xs font-semibold tracking-wide text-muted">
+      <span data-tauri-drag-region className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted">
+        <img src="/logo.svg" alt="" className="pointer-events-none size-4" draggable={false} />
         Star.mc Launcher
       </span>
       <div className="flex h-full">

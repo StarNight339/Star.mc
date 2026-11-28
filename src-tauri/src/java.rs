@@ -27,7 +27,7 @@ pub struct JavaInfo {
 
 /// "1.8.0_51" → 8, "21.0.7" → 21, "25" → 25
 pub fn parse_major(version: &str) -> Option<u32> {
-    let mut parts = version.split(|c: char| c == '.' || c == '_' || c == '-' || c == '+');
+    let mut parts = version.split(['.', '_', '-', '+']);
     let first: u32 = parts.next()?.parse().ok()?;
     if first == 1 { parts.next()?.parse().ok() } else { Some(first) }
 }
@@ -119,7 +119,7 @@ pub fn detect() -> Vec<JavaInfo> {
         .filter(|p| seen.insert(p.to_string_lossy().to_lowercase()))
         .filter_map(|p| inspect(&p.to_string_lossy()).ok())
         .collect();
-    out.sort_by(|a, b| b.major.cmp(&a.major));
+    out.sort_by_key(|j| std::cmp::Reverse(j.major));
     out
 }
 

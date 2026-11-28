@@ -21,10 +21,10 @@ impl Features {
 
 fn matches(rule: &Rule, features: &Features) -> bool {
     if let Some(os) = &rule.os {
-        if let Some(name) = &os.name {
-            if name != "windows" {
-                return false;
-            }
+        if let Some(name) = &os.name
+            && name != "windows"
+        {
+            return false;
         }
         if let Some(arch) = &os.arch {
             let ok = match arch.as_str() {

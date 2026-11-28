@@ -601,10 +601,10 @@ async fn prepare_and_spawn(
     }
 
     let window = app.get_webview_window("main");
-    if cfg.minimize_on_launch {
-        if let Some(w) = &window {
-            let _ = w.minimize();
-        }
+    if cfg.minimize_on_launch
+        && let Some(w) = &window
+    {
+        let _ = w.minimize();
     }
 
     let app = app.clone();

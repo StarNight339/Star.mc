@@ -18,9 +18,22 @@ mod secure;
 mod server;
 mod settings;
 
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // ต้องมาก่อน plugin อื่น: เปิด launcher ซ้ำ → ดึงหน้าต่างเดิมขึ้นมาแทน
+        // (สองตัวพร้อมกันจะแย่งกันเขียน instances/accounts และเปิดเกมซ้อนกันได้)
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        // จำขนาด/ตำแหน่งหน้าต่างไว้เปิดครั้งหน้า
+        .plugin(tauri_plugin_window_state::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::AppState::new())

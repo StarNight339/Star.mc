@@ -11,6 +11,7 @@ import { useUi } from "./store/ui";
 import { useData } from "./store/instances";
 import { useAccounts } from "./store/accounts";
 import { AccountsModal } from "./components/Accounts";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 export default function App() {
   const page = useUi((s) => s.page);
@@ -38,11 +39,13 @@ export default function App() {
                 exit={{ opacity: 0, y: -16, scale: 0.98, filter: "blur(6px)" }}
                 transition={{ type: "spring", stiffness: 260, damping: 26 }}
               >
-                {page === "home" && <Home />}
-                {page === "instances" && <Instances />}
-                {page === "mods" && <Mods />}
-                {page === "console" && <Console />}
-                {page === "settings" && <Settings />}
+                <ErrorBoundary resetKey={page}>
+                  {page === "home" && <Home />}
+                  {page === "instances" && <Instances />}
+                  {page === "mods" && <Mods />}
+                  {page === "console" && <Console />}
+                  {page === "settings" && <Settings />}
+                </ErrorBoundary>
               </motion.div>
             </AnimatePresence>
           </main>
