@@ -17,6 +17,18 @@ pub struct Settings {
     pub show_snapshots: bool,
     /// Azure App Registration Client ID (ถ้าไม่ได้ฝังไว้ตอน build)
     pub ms_client_id: Option<String>,
+    /// เซิร์ฟเวอร์ที่บันทึกไว้ (แสดงสถานะที่หน้าแรก)
+    pub servers: Vec<SavedServer>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedServer {
+    pub name: String,
+    pub address: String,
+    /// instance ที่ใช้เข้าเซิร์ฟเวอร์นี้ (None = instance ที่เลือกอยู่)
+    #[serde(default)]
+    pub instance_id: Option<String>,
 }
 
 impl Default for Settings {
@@ -30,6 +42,7 @@ impl Default for Settings {
             minimize_on_launch: true,
             show_snapshots: false,
             ms_client_id: None,
+            servers: Vec::new(),
         }
     }
 }

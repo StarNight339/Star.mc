@@ -16,7 +16,8 @@ interface GameState {
   logs: LogLine[];
   setUsername: (u: string) => void;
   setOffline: (o: boolean) => void;
-  play: (instanceId: string) => Promise<void>;
+  play: (instanceId: string, join?: string) => Promise<void>;
+  stop: () => Promise<void>;
   clearLogs: () => void;
 }
 
@@ -47,13 +48,15 @@ export const useGame = create<GameState>((set, get) => ({
 
   setOffline: (offline) => set({ offline }),
 
-  play: async (instanceId) => {
+  stop: () => api.stopGame(),
+
+  play: async (instanceId, join) => {
     const { username, phase } = get();
     const offline = get().offline && canPlayOffline(useAccounts.getState());
     if (phase === "installing" || phase === "running") return;
     set({ phase: "installing", activeId: instanceId, message: undefined, logs: [], progress: undefined });
     try {
-      await api.launchInstance(instanceId, username, offline);
+      await api.launchInstance(instanceId, username, offline, join ?? null);
       set({ phase: "running", progress: undefined });
       // lastPlayed เปลี่ยน → รายการเรียงใหม่
       useData.getState().refreshInstances();
@@ -99,7 +102,7 @@ export function progressText(p?: ProgressEvent) {
 
 export function progressRatio(p?: ProgressEvent) {
   if (!p) return 0;
-  const order = ["meta", "java", "loader", "libraries", "assets", "launching"];
+  const order = ["modpack", "meta", "java", "loader", "libraries", "assets", "launching"];
   const i = Math.max(0, order.indexOf(p.stage));
   const within = p.total > 0 ? p.current / p.total : 0;
   return Math.min(1, (i + within) / order.length);

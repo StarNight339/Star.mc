@@ -8,17 +8,21 @@ mod instance;
 mod java;
 mod launch;
 mod loaders;
+mod modpack;
+mod modrinth;
 mod mojang;
 mod paths;
 mod progress;
 mod rules;
 mod secure;
+mod server;
 mod settings;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(commands::AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::list_versions,
@@ -27,6 +31,9 @@ pub fn run() {
             commands::create_instance,
             commands::update_instance,
             commands::delete_instance,
+            commands::pick_modpack_file,
+            commands::import_modpack,
+            commands::sync_instance,
             commands::open_instance_folder,
             commands::open_data_folder,
             commands::get_settings,
@@ -35,6 +42,14 @@ pub fn run() {
             commands::detect_javas,
             commands::check_java,
             commands::launch_instance,
+            commands::stop_game,
+            commands::search_mods,
+            commands::list_mods,
+            commands::install_mod,
+            commands::update_mod,
+            commands::set_mod_enabled,
+            commands::remove_mod,
+            commands::ping_server,
             commands::list_accounts,
             commands::login_microsoft,
             commands::cancel_login,

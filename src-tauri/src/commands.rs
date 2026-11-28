@@ -9,7 +9,8 @@ use crate::mojang::{self, VersionEntry};
 use crate::progress::Progress;
 use crate::settings::{self, Settings};
 use crate::loaders::{self, LoaderVersion};
-use crate::{install, paths};
+use crate::modrinth::{self, Installed, Kind, SearchResult};
+use crate::{install, modpack, paths, server};
 use md5::{Digest, Md5};
 use serde::Serialize;
 use std::process::Stdio;
@@ -24,6 +25,8 @@ pub struct AppState {
     pub game_running: Arc<AtomicBool>,
     /// กดยกเลิกการล็อกอินที่ค้างรอเบราว์เซอร์อยู่
     pub login_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// สั่งปิดเกมที่เปิดอยู่
+    pub game_kill: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl AppState {
@@ -36,6 +39,7 @@ impl AppState {
             http,
             game_running: Arc::new(AtomicBool::new(false)),
             login_cancel: std::sync::Mutex::new(None),
+            game_kill: std::sync::Mutex::new(None),
         }
     }
 }
@@ -115,6 +119,14 @@ pub async fn update_instance(instance: Instance) -> Result<Instance> {
         let old = instance::load(&instance.id)?;
         let mut inst = instance;
         inst.created = old.created;
+        // UI ปิดการอัปเดตอัตโนมัติได้อย่างเดียว เปลี่ยน URL/ข้อมูล pack เองไม่ได้
+        let keep_sync = inst.pack.as_ref().is_some_and(|p| p.url.is_some());
+        inst.pack = old.pack.map(|mut p| {
+            if !keep_sync {
+                p.url = None;
+            }
+            p
+        });
         inst.name = inst.name.trim().to_string();
         if inst.name.is_empty() {
             return Err(Error::msg("กรุณาตั้งชื่อ instance"));
@@ -136,6 +148,55 @@ pub async fn update_instance(instance: Instance) -> Result<Instance> {
     .await
 }
 
+// ---------- modpack ----------
+
+/// เปิดหน้าต่างเลือกไฟล์ .mrpack
+#[tauri::command]
+pub async fn pick_modpack_file(app: AppHandle) -> Result<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("เลือก modpack")
+            .add_filter("Modrinth modpack", &["mrpack"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| Error::msg(e.to_string()))?;
+    Ok(picked
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub async fn import_modpack(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source: String,
+    sync: bool,
+) -> Result<Instance> {
+    let progress = Progress::new(app);
+    let inst = modpack::create_instance(&state.http, &source, sync, &progress).await?;
+    progress.report("done", 1, 1, true);
+    Ok(inst)
+}
+
+/// ตรวจและติดตั้งอัปเดต modpack ตอนนี้เลย (ปกติจะทำเองก่อนเล่น) คืน true ถ้ามีเวอร์ชันใหม่
+#[tauri::command]
+pub async fn sync_instance(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<bool> {
+    if state.game_running.load(Ordering::SeqCst) {
+        return Err(Error::msg("ปิดเกมก่อนอัปเดต modpack"));
+    }
+    let mut inst = blocking(move || instance::load(&id)).await?;
+    let progress = Progress::new(app.clone());
+    let log = |line: String| {
+        let _ = app.emit("game-log", LogLine { line, error: false });
+    };
+    let changed = modpack::sync(&state.http, &mut inst, &progress, &log).await?;
+    progress.report("done", 1, 1, true);
+    Ok(changed)
+}
+
 #[tauri::command]
 pub async fn delete_instance(state: State<'_, AppState>, id: String) -> Result<()> {
     if state.game_running.load(Ordering::SeqCst) {
@@ -144,9 +205,17 @@ pub async fn delete_instance(state: State<'_, AppState>, id: String) -> Result<(
     blocking(move || instance::delete(&id)).await
 }
 
+/// `sub` = โฟลเดอร์ย่อยที่อนุญาต เช่น mods, logs, crash-reports
 #[tauri::command]
-pub async fn open_instance_folder(id: String) -> Result<()> {
-    let d = instance::dir(&id)?;
+pub async fn open_instance_folder(id: String, sub: Option<String>) -> Result<()> {
+    let mut d = instance::dir(&id)?;
+    if let Some(s) = sub {
+        const ALLOWED: [&str; 7] = ["mods", "resourcepacks", "shaderpacks", "saves", "logs", "crash-reports", "screenshots"];
+        if !ALLOWED.contains(&s.as_str()) {
+            return Err(Error::msg(format!("ไม่รู้จักโฟลเดอร์ {s}")));
+        }
+        d = d.join(s);
+    }
     tokio::fs::create_dir_all(&d).await?;
     tauri_plugin_opener::open_path(d, None::<&str>).map_err(|e| Error::msg(e.to_string()))
 }
@@ -268,7 +337,91 @@ pub async fn set_active_account(uuid: String) -> Result<()> {
     accounts::set_active(&uuid).await
 }
 
+// ---------- มอดจาก Modrinth ----------
+
+fn ensure_not_running(state: &AppState) -> Result<()> {
+    if state.game_running.load(Ordering::SeqCst) {
+        return Err(Error::msg("ปิดเกมก่อนแก้ไขมอด (Windows ล็อกไฟล์ที่เกมเปิดอยู่)"));
+    }
+    Ok(())
+}
+
+async fn load_instance(id: String) -> Result<Instance> {
+    blocking(move || instance::load(&id)).await
+}
+
+#[tauri::command]
+pub async fn search_mods(
+    state: State<'_, AppState>,
+    id: String,
+    kind: Kind,
+    query: String,
+    sort: String,
+    offset: u32,
+) -> Result<SearchResult> {
+    let inst = load_instance(id).await?;
+    modrinth::search(&state.http, &inst, kind, &query, &sort, offset).await
+}
+
+#[tauri::command]
+pub async fn list_mods(state: State<'_, AppState>, id: String, kind: Kind) -> Result<Vec<Installed>> {
+    let inst = load_instance(id).await?;
+    modrinth::list_installed(&state.http, &inst, kind).await
+}
+
+#[tauri::command]
+pub async fn install_mod(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    kind: Kind,
+    project_id: String,
+) -> Result<Vec<String>> {
+    ensure_not_running(&state)?;
+    let inst = load_instance(id).await?;
+    modrinth::install(&state.http, &inst, kind, &project_id, &Progress::new(app)).await
+}
+
+#[tauri::command]
+pub async fn update_mod(app: AppHandle, state: State<'_, AppState>, id: String, kind: Kind, file: String) -> Result<()> {
+    ensure_not_running(&state)?;
+    let inst = load_instance(id).await?;
+    modrinth::update(&state.http, &inst, kind, &file, &Progress::new(app)).await
+}
+
+#[tauri::command]
+pub async fn set_mod_enabled(
+    state: State<'_, AppState>,
+    id: String,
+    kind: Kind,
+    file: String,
+    enabled: bool,
+) -> Result<String> {
+    ensure_not_running(&state)?;
+    blocking(move || modrinth::set_enabled(&instance::load(&id)?, kind, &file, enabled)).await
+}
+
+#[tauri::command]
+pub async fn remove_mod(state: State<'_, AppState>, id: String, kind: Kind, file: String) -> Result<()> {
+    ensure_not_running(&state)?;
+    blocking(move || modrinth::remove(&instance::load(&id)?, kind, &file)).await
+}
+
+// ---------- เซิร์ฟเวอร์ ----------
+
+#[tauri::command]
+pub async fn ping_server(address: String) -> Result<server::Status> {
+    server::ping(&address).await
+}
+
 // ---------- เปิดเกม ----------
+
+#[tauri::command]
+pub fn stop_game(state: State<'_, AppState>) {
+    if let Some(tx) = state.game_kill.lock().unwrap().take() {
+        let _ = tx.send(());
+    }
+}
 
 /// UUID แบบออฟไลน์ตามที่ Minecraft ใช้: md5("OfflinePlayer:<ชื่อ>") เวอร์ชัน 3
 fn offline_uuid(name: &str) -> String {
@@ -285,13 +438,18 @@ pub async fn launch_instance(
     id: String,
     username: String,
     offline: bool,
+    join: Option<String>,
 ) -> Result<()> {
     if state.game_running.swap(true, Ordering::SeqCst) {
         return Err(Error::msg("เกมกำลังทำงานอยู่แล้ว"));
     }
+    let join = join.map(|j| j.trim().to_string()).filter(|j| !j.is_empty());
     let result = async {
+        if let Some(j) = &join {
+            server::parse_address(j)?;
+        }
         let account = resolve_account(&state, offline, &username).await?;
-        prepare_and_spawn(&app, &state, &id, account).await
+        prepare_and_spawn(&app, &state, &id, account, join).await
     }
     .await;
     if result.is_err() {
@@ -333,13 +491,25 @@ async fn resolve_account(state: &AppState, offline: bool, offline_name: &str) ->
     })
 }
 
-async fn prepare_and_spawn(app: &AppHandle, state: &AppState, id: &str, account: Account) -> Result<()> {
+async fn prepare_and_spawn(
+    app: &AppHandle,
+    state: &AppState,
+    id: &str,
+    account: Account,
+    join: Option<String>,
+) -> Result<()> {
     let mut inst = {
         let id = id.to_string();
         blocking(move || instance::load(&id)).await?
     };
     let cfg = settings::load();
     let progress = Progress::new(app.clone());
+    let log = |line: String| {
+        let _ = app.emit("game-log", LogLine { line, error: false });
+    };
+
+    // modpack ที่ตั้งให้อัปเดตอัตโนมัติ: sync ก่อน (อาจเปลี่ยนเวอร์ชันเกม/loader)
+    modpack::sync(&state.http, &mut inst, &progress, &log).await?;
 
     progress.report("meta", 0, 0, true);
     let base = install::fetch_version_json(&state.http, &inst.version).await?;
@@ -372,9 +542,6 @@ async fn prepare_and_spawn(app: &AppHandle, state: &AppState, id: &str, account:
     };
 
     // mod loader แล้วค่อยดาวน์โหลดไฟล์ทั้งหมด
-    let log = |line: String| {
-        let _ = app.emit("game-log", LogLine { line, error: false });
-    };
     let v = loaders::apply(
         &state.http,
         base,
@@ -401,6 +568,7 @@ async fn prepare_and_spawn(app: &AppHandle, state: &AppState, id: &str, account:
         game_dir: game_dir.clone(),
         resolution,
         extra_jvm_args: extra,
+        join,
     };
     let args = launch::build_args(&v, &opts);
 
@@ -442,8 +610,17 @@ async fn prepare_and_spawn(app: &AppHandle, state: &AppState, id: &str, account:
     let app = app.clone();
     let running = state.game_running.clone();
     let instance_id = id.to_string();
+    let (kill_tx, kill_rx) = tokio::sync::oneshot::channel::<()>();
+    *state.game_kill.lock().unwrap() = Some(kill_tx);
     tokio::spawn(async move {
-        let code = child.wait().await.ok().and_then(|s| s.code());
+        let code = tokio::select! {
+            s = child.wait() => s.ok().and_then(|s| s.code()),
+            _ = kill_rx => {
+                let _ = child.kill().await;
+                // ปิดเองโดยผู้เล่น ไม่ใช่ crash
+                Some(0)
+            }
+        };
         running.store(false, Ordering::SeqCst);
         if let Some(w) = window {
             let _ = w.unminimize();

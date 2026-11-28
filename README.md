@@ -10,7 +10,10 @@ A desktop launcher for **Minecraft: Java Edition**, built with [Tauri 2](https:/
 - **Vanilla install**: downloads game files, libraries and assets from Mojang's official servers
 - **Mod loaders**: Fabric, Quilt, Forge and NeoForge
 - **Java detection**: finds the Java runtimes installed on the system and picks one that suits each version
-- **Game console**: shows the game's log output while it runs
+- **Modpacks**: import Modrinth `.mrpack` files from disk or a URL. Packs imported from a URL can update themselves before each launch
+- **Modrinth browser**: search and install mods, resource packs and shaders for the selected instance. Required dependencies are installed too. Each mod can be updated, turned off or removed
+- **Server status**: save servers to see their MOTD, online players and ping. Join a server straight from the launcher
+- **Game console**: shows the game's log output while it runs. Filter by level, open the logs and crash-report folders, or force-close a game that has frozen
 - **Microsoft account login**: sign in with your own Microsoft account to play the copy of Minecraft you own
 
 ## Microsoft sign-in
@@ -27,6 +30,18 @@ Microsoft OAuth 2.0 (authorization code + PKCE, consumers endpoint)
 - **Offline mode** works only after an account that owns the game has signed in on the same computer. It is meant for playing without an internet connection, not for getting around the purchase.
 - Tokens are stored **only on the user's own computer**. They are sent only to Microsoft, Xbox Live and Mojang.
 - Star.mc has no backend server and collects no user data.
+
+## Hosting your own modpack (GitHub Releases)
+
+1. Make the pack in the Modrinth App or [packwiz](https://packwiz.infra.link/), then export it as `.mrpack`.
+2. Create a GitHub release and attach the file. Keep the same file name for every release, for example `pack.mrpack`.
+3. In Star.mc, go to **Instances → Import modpack → From URL** and paste:
+   ```
+   https://github.com/<user>/<repo>/releases/latest/download/pack.mrpack
+   ```
+4. To update everyone, bump the pack's version and publish a new release. Star.mc picks it up the next time each player presses Play.
+
+When a pack updates, Star.mc removes only the files the old version installed. Mods that players added themselves are kept. Files in `overrides/` (such as configs) are applied only when the pack version changes.
 
 ## Building from source
 

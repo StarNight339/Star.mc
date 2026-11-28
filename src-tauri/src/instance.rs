@@ -34,6 +34,18 @@ pub struct Instance {
     pub created: u64,
     #[serde(default)]
     pub last_played: Option<u64>,
+    /// instance ที่สร้างจาก modpack
+    #[serde(default)]
+    pub pack: Option<PackSource>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PackSource {
+    /// Some = อัปเดตอัตโนมัติจาก URL นี้ก่อนเล่น
+    pub url: Option<String>,
+    pub name: String,
+    pub version_id: String,
 }
 
 fn vanilla() -> String {
@@ -141,6 +153,7 @@ pub fn create(name: &str, version: &str, loader: &str, loader_version: Option<St
         height: None,
         created: now(),
         last_played: None,
+        pack: None,
     };
     save(&inst)?;
     Ok(inst)
@@ -183,6 +196,7 @@ fn migrate_legacy_default() -> Result<()> {
         height: None,
         created: now(),
         last_played: None,
+        pack: None,
     })
 }
 

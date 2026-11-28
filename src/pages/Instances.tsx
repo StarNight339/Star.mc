@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Boxes, FolderOpen, Pencil, Play, Plus, Trash2 } from "lucide-react";
-import { api, Instance, LoaderId, loaderNames } from "../lib/api";
+import { Boxes, FileArchive, FolderOpen, Link, PackageOpen, Pencil, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { api, events, Instance, LoaderId, loaderNames, ProgressEvent } from "../lib/api";
+import { progressText } from "../store/game";
 import { useData } from "../store/instances";
 import { useGame } from "../store/game";
 import { useUi } from "../store/ui";
@@ -23,6 +24,7 @@ import {
 export function Instances() {
   const { instances, selectedId, select } = useData();
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<Instance | null>(null);
   const [deleting, setDeleting] = useState<Instance | null>(null);
   const { play, phase } = useGame();
@@ -36,9 +38,14 @@ export function Instances() {
           <h1 className="text-2xl font-bold">Instances</h1>
           <p className="text-sm text-muted">แต่ละชุดมีเซฟ มอด และการตั้งค่าแยกกัน</p>
         </div>
-        <Button variant="primary" onClick={() => setCreating(true)}>
-          <Plus size={16} /> สร้าง instance
-        </Button>
+        <div className="flex gap-2">
+          <Button onClick={() => setImporting(true)}>
+            <PackageOpen size={16} /> Import modpack
+          </Button>
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            <Plus size={16} /> สร้าง instance
+          </Button>
+        </div>
       </div>
 
       {instances.length === 0 ? (
@@ -77,6 +84,17 @@ export function Instances() {
                         {loaderNames[inst.loader] ?? inst.loader} {inst.version}
                         {inst.loaderVersion && <span className="opacity-60"> · {inst.loaderVersion}</span>}
                       </div>
+                      {inst.pack && (
+                        <div
+                          className="mt-1 flex items-center gap-1 truncate text-[11px] text-accent-2"
+                          title={inst.pack.url ?? undefined}
+                        >
+                          {inst.pack.url ? <RefreshCw size={11} /> : <PackageOpen size={11} />}
+                          <span className="truncate">
+                            {inst.pack.name} {inst.pack.versionId}
+                          </span>
+                        </div>
+                      )}
                       <div className="mt-1 text-[11px] text-muted">{timeAgo(inst.lastPlayed)}</div>
                     </div>
                   </div>
@@ -111,6 +129,7 @@ export function Instances() {
       )}
 
       <CreateModal open={creating} onClose={() => setCreating(false)} />
+      <ImportModal open={importing} onClose={() => setImporting(false)} />
       <InstanceEditor instance={editing} onClose={() => setEditing(null)} />
       <DeleteModal instance={deleting} onClose={() => setDeleting(null)} />
     </div>
@@ -194,6 +213,191 @@ function CreateModal({ open, onClose }: { open: boolean; onClose: () => void }) 
   );
 }
 
+/** ฟัง progress จาก Rust ระหว่างที่ `active` เป็น true */
+function useProgress(active: boolean) {
+  const [progress, setProgress] = useState<ProgressEvent>();
+  useEffect(() => {
+    if (!active) return setProgress(undefined);
+    const off = events.onProgress(setProgress);
+    return () => void off.then((f) => f());
+  }, [active]);
+  return progress;
+}
+
+function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const importModpack = useData((s) => s.importModpack);
+  const [mode, setMode] = useState<"file" | "url">("file");
+  const [file, setFile] = useState<string | null>(null);
+  const [url, setUrl] = useState("");
+  const [sync, setSync] = useState(true);
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const progress = useProgress(busy);
+
+  useEffect(() => {
+    if (open) {
+      setFile(null);
+      setUrl("");
+      setSync(true);
+      setError(undefined);
+    }
+  }, [open]);
+
+  const source = mode === "file" ? file : url.trim();
+  const validUrl = /^https?:\/\/\S+$/.test(url.trim());
+
+  async function pick() {
+    try {
+      const path = await api.pickModpackFile();
+      if (path) setFile(path);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function submit() {
+    if (!source) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await importModpack(source, mode === "url" && sync);
+      onClose();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tab = (m: "file" | "url", icon: React.ReactNode, label: string) => (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => setMode(m)}
+      className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm transition-colors ${
+        mode === m ? "bg-white/15 font-medium" : "text-muted hover:bg-white/5"
+      }`}
+    >
+      {icon} {label}
+    </button>
+  );
+
+  return (
+    <Modal open={open} onClose={busy ? () => {} : onClose} title="Import modpack">
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-muted">
+          รองรับไฟล์ <b className="text-white">.mrpack</b> (Modrinth) — export ได้จาก Modrinth App, packwiz หรือดาวน์โหลดจาก
+          modrinth.com
+        </p>
+        <div className="flex gap-1 rounded-xl bg-white/5 p-1 ring-1 ring-white/10">
+          {tab("file", <FileArchive size={15} />, "จากไฟล์")}
+          {tab("url", <Link size={15} />, "จาก URL")}
+        </div>
+
+        {mode === "file" ? (
+          <div className="flex items-center gap-2">
+            <div className={`${inputClass} truncate ${file ? "" : "text-muted"}`} title={file ?? undefined}>
+              {file ?? "ยังไม่ได้เลือกไฟล์"}
+            </div>
+            <Button onClick={pick} disabled={busy}>
+              เลือกไฟล์
+            </Button>
+          </div>
+        ) : (
+          <>
+            <Field label="ลิงก์ไฟล์ .mrpack" hint="GitHub: ใช้ลิงก์ .../releases/latest/download/<ชื่อไฟล์>.mrpack จะได้เวอร์ชันล่าสุดเสมอ">
+              <input
+                autoFocus
+                value={url}
+                disabled={busy}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://github.com/<user>/<repo>/releases/latest/download/pack.mrpack"
+                className={`${inputClass} font-mono text-xs`}
+              />
+            </Field>
+            <Toggle label="อัปเดตอัตโนมัติจากลิงก์นี้ก่อนเล่นทุกครั้ง" checked={sync} onChange={setSync} />
+          </>
+        )}
+
+        {busy && <p className="text-sm text-accent-2">{progressText(progress) ?? "กำลังโหลด modpack..."}</p>}
+        {error && <p className="text-sm text-red-300">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose} disabled={busy}>
+            ยกเลิก
+          </Button>
+          <Button
+            variant="primary"
+            onClick={submit}
+            disabled={busy || !source || (mode === "url" && !validUrl)}
+          >
+            <PackageOpen size={15} /> {busy ? "กำลัง import..." : "Import"}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function PackSection({ draft, patch }: { draft: Instance; patch: (p: Partial<Instance>) => void }) {
+  const syncInstance = useData((s) => s.syncInstance);
+  const phase = useGame((s) => s.phase);
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<string>();
+  const progress = useProgress(checking);
+  // url ที่บันทึกไว้จริง (ร่างอาจถูกปิด sync ไปแล้วแต่ยังไม่ได้บันทึก)
+  const savedUrl = useData((s) => s.instances.find((i) => i.id === draft.id)?.pack?.url ?? null);
+  const pack = draft.pack;
+  if (!pack) return null;
+
+  async function check() {
+    setChecking(true);
+    setResult(undefined);
+    try {
+      const changed = await syncInstance(draft.id);
+      // pack อาจเปลี่ยนเวอร์ชันเกม/loader — อัปเดตร่างด้วย กดบันทึกแล้วจะได้ไม่ทับค่าใหม่
+      const fresh = useData.getState().instances.find((i) => i.id === draft.id);
+      if (fresh) {
+        patch({ version: fresh.version, loader: fresh.loader, loaderVersion: fresh.loaderVersion, pack: fresh.pack });
+      }
+      setResult(changed ? "อัปเดตเป็นเวอร์ชันใหม่แล้ว" : "เป็นเวอร์ชันล่าสุดอยู่แล้ว");
+    } catch (e) {
+      setResult(String(e));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-white/5 p-3 ring-1 ring-white/10">
+      <div className="flex items-center gap-2 text-sm">
+        <PackageOpen size={15} className="text-accent-2" />
+        <span className="font-medium">{pack.name}</span>
+        <span className="text-muted">{pack.versionId}</span>
+      </div>
+      {savedUrl ? (
+        <>
+          <Toggle
+            label="อัปเดตอัตโนมัติก่อนเล่น"
+            checked={pack.url !== null}
+            onChange={(on) => patch({ pack: { ...pack, url: on ? savedUrl : null } })}
+          />
+          <span className="truncate font-mono text-[11px] text-muted" title={savedUrl}>
+            {savedUrl}
+          </span>
+          <div className="flex items-center gap-3">
+            <Button className="py-1.5" onClick={check} disabled={checking || phase === "running" || phase === "installing"}>
+              <RefreshCw size={14} className={checking ? "animate-spin" : ""} /> ตรวจอัปเดตตอนนี้
+            </Button>
+            <span className="text-xs text-muted">{checking ? (progressText(progress) ?? "กำลังตรวจ...") : result}</span>
+          </div>
+        </>
+      ) : (
+        <span className="text-xs text-muted">ติดตั้งจากไฟล์ ไม่มีการอัปเดตอัตโนมัติ</span>
+      )}
+    </div>
+  );
+}
+
 export function InstanceEditor({ instance, onClose }: { instance: Instance | null; onClose: () => void }) {
   const { settings, updateInstance } = useData();
   const [draft, setDraft] = useState<Instance | null>(null);
@@ -228,17 +432,27 @@ export function InstanceEditor({ instance, onClose }: { instance: Instance | nul
               className={inputClass}
             />
           </Field>
-          <Field label="เวอร์ชัน Minecraft" hint="เปลี่ยนเป็นเวอร์ชันเก่ากว่าเดิมอาจทำให้ world เสียหาย สำรองเซฟก่อน">
-            <VersionSelect value={draft.version} onChange={(version) => patch({ version })} />
-          </Field>
-          <Field label="Mod loader">
-            <LoaderSelect
-              mc={draft.version}
-              loader={draft.loader}
-              loaderVersion={draft.loaderVersion}
-              onChange={(loader, loaderVersion) => patch({ loader, loaderVersion })}
-            />
-          </Field>
+          <PackSection draft={draft} patch={patch} />
+          {draft.pack?.url ? (
+            <p className="text-xs text-muted">
+              เวอร์ชันเกมและ mod loader ({loaderNames[draft.loader]} {draft.version}
+              {draft.loaderVersion && ` · ${draft.loaderVersion}`}) กำหนดโดย modpack — ปิดอัปเดตอัตโนมัติก่อนถ้าจะเปลี่ยนเอง
+            </p>
+          ) : (
+            <>
+              <Field label="เวอร์ชัน Minecraft" hint="เปลี่ยนเป็นเวอร์ชันเก่ากว่าเดิมอาจทำให้ world เสียหาย สำรองเซฟก่อน">
+                <VersionSelect value={draft.version} onChange={(version) => patch({ version })} />
+              </Field>
+              <Field label="Mod loader">
+                <LoaderSelect
+                  mc={draft.version}
+                  loader={draft.loader}
+                  loaderVersion={draft.loaderVersion}
+                  onChange={(loader, loaderVersion) => patch({ loader, loaderVersion })}
+                />
+              </Field>
+            </>
+          )}
 
           <div className="flex flex-col gap-2">
             <Toggle

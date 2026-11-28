@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, Copy, Search, Trash2 } from "lucide-react";
+import { ArrowDown, Copy, FileWarning, FolderOpen, Search, Square, Trash2 } from "lucide-react";
+import { api } from "../lib/api";
 import { useGame } from "../store/game";
-import { Button } from "../components/ui";
+import { useData } from "../store/instances";
+import { Button, Modal } from "../components/ui";
 
 const levelColor = (line: string, error: boolean) => {
   if (/\b(ERROR|FATAL|Exception|Caused by)\b/.test(line) || /^\s+at /.test(line)) return "text-red-300";
@@ -11,7 +13,11 @@ const levelColor = (line: string, error: boolean) => {
 };
 
 export function Console() {
-  const { logs, clearLogs, phase } = useGame();
+  const { logs, clearLogs, phase, stop, activeId } = useGame();
+  const selectedId = useData((s) => s.selectedId);
+  const instanceId = activeId ?? selectedId;
+  const [stopping, setStopping] = useState(false);
+  const [level, setLevel] = useState<"all" | "warn" | "error">("all");
   const [q, setQ] = useState("");
   const [follow, setFollow] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -19,9 +25,14 @@ export function Console() {
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const list = s ? logs.filter((l) => l.line.toLowerCase().includes(s)) : logs;
+    const list = logs.filter((l) => {
+      if (s && !l.line.toLowerCase().includes(s)) return false;
+      if (level === "all") return true;
+      const color = levelColor(l.line, l.error);
+      return level === "error" ? color.startsWith("text-red") : color !== "text-text/85";
+    });
     return list.slice(-1500);
-  }, [logs, q]);
+  }, [logs, q, level]);
 
   useEffect(() => {
     if (follow && box.current) box.current.scrollTop = box.current.scrollHeight;
@@ -50,7 +61,26 @@ export function Console() {
         >
           {phase === "running" ? "เกมกำลังทำงาน" : "ไม่ได้เล่นอยู่"}
         </span>
-        <label className="ml-auto flex items-center gap-2 rounded-xl bg-white/5 px-3 py-1.5 ring-1 ring-white/10">
+        <div className="ml-auto flex gap-1 rounded-xl bg-white/5 p-1 ring-1 ring-white/10">
+          {(
+            [
+              ["all", "ทั้งหมด"],
+              ["warn", "WARN+"],
+              ["error", "ERROR"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setLevel(id)}
+              className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
+                level === id ? "bg-white/15 font-medium" : "text-muted hover:bg-white/5"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-2 rounded-xl bg-white/5 px-3 py-1.5 ring-1 ring-white/10">
           <Search size={14} className="text-muted" />
           <input
             value={q}
@@ -59,6 +89,21 @@ export function Console() {
             className="w-44 bg-transparent text-sm outline-none placeholder:text-muted"
           />
         </label>
+        {phase === "running" && (
+          <Button variant="danger" onClick={() => setStopping(true)}>
+            <Square size={13} fill="currentColor" /> ปิดเกม
+          </Button>
+        )}
+        {instanceId && (
+          <>
+            <Button onClick={() => api.openInstanceFolder(instanceId, "logs")} title="เปิดโฟลเดอร์ logs">
+              <FolderOpen size={14} /> logs
+            </Button>
+            <Button onClick={() => api.openInstanceFolder(instanceId, "crash-reports")} title="เปิดโฟลเดอร์ crash-reports">
+              <FileWarning size={14} /> crash
+            </Button>
+          </>
+        )}
         <Button onClick={copy} disabled={logs.length === 0}>
           <Copy size={14} /> {copied ? "คัดลอกแล้ว" : "คัดลอก"}
         </Button>
@@ -92,6 +137,26 @@ export function Console() {
           </button>
         )}
       </div>
+
+      <Modal open={stopping} onClose={() => setStopping(false)} title="ปิดเกม">
+        <div className="flex flex-col gap-4">
+          <p className="text-sm">
+            บังคับปิดเกมทันที <b className="text-amber-200">ความคืบหน้าที่ยังไม่ได้เซฟอาจหาย</b> — ใช้เมื่อเกมค้างเท่านั้น
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setStopping(false)}>ยกเลิก</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setStopping(false);
+                stop();
+              }}
+            >
+              <Square size={13} fill="currentColor" /> บังคับปิด
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

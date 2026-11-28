@@ -4,6 +4,7 @@ import { Check, ChevronDown, LogIn, Package, Plus, Terminal, User, Wifi, WifiOff
 import { activeAccount, canPlayOffline, useAccounts } from "../store/accounts";
 import { loaderNames } from "../lib/api";
 import { SkinHead } from "../components/Accounts";
+import { Servers } from "../components/Servers";
 import { useParallax } from "../hooks/usePointer";
 import { PlayButton } from "../components/PlayButton";
 import { progressRatio, progressText, useGame } from "../store/game";
@@ -54,8 +55,9 @@ export function Home() {
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ type: "spring", stiffness: 140, damping: 18, delay: 0.08 }}
-          className="mt-8"
+          className="mt-8 flex flex-wrap items-end gap-6"
         >
+          <div className="min-w-0 flex-1">
           <div className="glass inline-flex items-start gap-4 rounded-3xl p-4 pr-5">
             {current ? (
               <PlayButton
@@ -133,6 +135,8 @@ export function Home() {
               </button>
             </div>
           )}
+          </div>
+          <Servers />
         </motion.div>
       </div>
     </div>

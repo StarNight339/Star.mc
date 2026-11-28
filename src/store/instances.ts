@@ -30,6 +30,8 @@ interface DataState {
   refreshInstances: () => Promise<void>;
   select: (id: string) => void;
   createInstance: (name: string, version: string, loader: LoaderId, loaderVersion: string | null) => Promise<Instance>;
+  importModpack: (source: string, sync: boolean) => Promise<Instance>;
+  syncInstance: (id: string) => Promise<boolean>;
   updateInstance: (inst: Instance) => Promise<void>;
   deleteInstance: (id: string) => Promise<void>;
   saveSettings: (s: Settings) => Promise<void>;
@@ -73,6 +75,19 @@ export const useData = create<DataState>((set, get) => ({
     await get().refreshInstances();
     get().select(inst.id);
     return inst;
+  },
+
+  importModpack: async (source, sync) => {
+    const inst = await api.importModpack(source, sync);
+    await get().refreshInstances();
+    get().select(inst.id);
+    return inst;
+  },
+
+  syncInstance: async (id) => {
+    const changed = await api.syncInstance(id);
+    await get().refreshInstances();
+    return changed;
   },
 
   updateInstance: async (inst) => {

@@ -6,7 +6,7 @@ import { Home } from "./pages/Home";
 import { Instances } from "./pages/Instances";
 import { Settings } from "./pages/Settings";
 import { Console } from "./pages/Console";
-import { Placeholder } from "./pages/Placeholder";
+import { Mods } from "./pages/Mods";
 import { useUi } from "./store/ui";
 import { useData } from "./store/instances";
 import { useAccounts } from "./store/accounts";
@@ -40,9 +40,7 @@ export default function App() {
               >
                 {page === "home" && <Home />}
                 {page === "instances" && <Instances />}
-                {page === "mods" && (
-                  <Placeholder title="มอด" note="ค้นหาและติดตั้งจาก Modrinth (milestone 7)" />
-                )}
+                {page === "mods" && <Mods />}
                 {page === "console" && <Console />}
                 {page === "settings" && <Settings />}
               </motion.div>

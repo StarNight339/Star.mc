@@ -21,6 +21,18 @@ pub struct LaunchOptions {
     pub game_dir: PathBuf,
     pub resolution: Option<(u32, u32)>,
     pub extra_jvm_args: Vec<String>,
+    /// เข้าเซิร์ฟเวอร์นี้ทันทีหลังเปิดเกม (host หรือ host:port)
+    pub join: Option<String>,
+}
+
+/// เวอร์ชันนี้รองรับ --quickPlayMultiplayer (1.20+) ไหม
+fn supports_quick_play(v: &VersionJson) -> bool {
+    v.arguments.as_ref().is_some_and(|a| {
+        a.game.iter().any(|arg| match arg {
+            Arg::Plain(s) => s == "--quickPlayMultiplayer",
+            Arg::Ruled { value, .. } => value.values().iter().any(|s| s == "--quickPlayMultiplayer"),
+        })
+    })
 }
 
 pub fn classpath(v: &VersionJson, f: &Features) -> String {
@@ -62,8 +74,10 @@ fn substitute(arg: &str, vars: &HashMap<&str, String>) -> String {
 
 /// คืนรายการ argument ทั้งหมดที่ต้องส่งให้ javaw.exe
 pub fn build_args(v: &VersionJson, o: &LaunchOptions) -> Vec<String> {
+    let quick_play = o.join.is_some() && supports_quick_play(v);
     let features = Features {
         has_custom_resolution: o.resolution.is_some(),
+        is_quick_play_multiplayer: quick_play,
     };
     let assets_index = v
         .asset_index
@@ -98,6 +112,7 @@ pub fn build_args(v: &VersionJson, o: &LaunchOptions) -> Vec<String> {
     vars.insert("launcher_version", env!("CARGO_PKG_VERSION").into());
     vars.insert("resolution_width", width.to_string());
     vars.insert("resolution_height", height.to_string());
+    vars.insert("quick_play_multiplayer", o.join.clone().unwrap_or_default());
 
     let mut args = vec![
         format!("-Xmx{}M", o.ram_mb),
@@ -138,6 +153,14 @@ pub fn build_args(v: &VersionJson, o: &LaunchOptions) -> Vec<String> {
         _ => {}
     }
 
+    // เวอร์ชันก่อน 1.20 ใช้ --server/--port แทน quick play
+    if let (Some(join), false) = (&o.join, quick_play) {
+        let (host, port) = crate::server::parse_address(join)
+            .map(|(h, p)| (h, p.unwrap_or(25565)))
+            .unwrap_or_else(|_| (join.clone(), 25565));
+        args.extend(["--server".into(), host, "--port".into(), port.to_string()]);
+    }
+
     args.iter().map(|a| substitute(a, &vars)).collect()
 }
 
@@ -158,7 +181,35 @@ mod tests {
             game_dir: PathBuf::from("C:/game"),
             resolution: None,
             extra_jvm_args: vec![],
+            join: None,
         }
+    }
+
+    #[test]
+    fn join_server() {
+        let modern: VersionJson = serde_json::from_str(
+            r#"{"id":"1.21","mainClass":"M","assetIndex":{"id":"17","url":"u","sha1":"s"},"libraries":[],
+            "arguments":{"game":[{"rules":[{"action":"allow","features":{"is_quick_play_multiplayer":true}}],
+              "value":["--quickPlayMultiplayer","${quick_play_multiplayer}"]}],"jvm":[]}}"#,
+        )
+        .unwrap();
+        let mut o = opts();
+        assert!(!build_args(&modern, &o).iter().any(|a| a == "--quickPlayMultiplayer"));
+        o.join = Some("play.example.com:25570".into());
+        let args = build_args(&modern, &o);
+        let i = args.iter().position(|a| a == "--quickPlayMultiplayer").unwrap();
+        assert_eq!(args[i + 1], "play.example.com:25570");
+        assert!(!args.contains(&"--server".to_string()));
+
+        let legacy: VersionJson = serde_json::from_str(
+            r#"{"id":"1.12.2","mainClass":"M","assetIndex":{"id":"1.12","url":"u","sha1":"s"},"libraries":[],
+            "minecraftArguments":"--username ${auth_player_name}"}"#,
+        )
+        .unwrap();
+        o.join = Some("old.example.com".into());
+        let args = build_args(&legacy, &o);
+        let i = args.iter().position(|a| a == "--server").unwrap();
+        assert_eq!(&args[i..i + 4], ["--server", "old.example.com", "--port", "25565"]);
     }
 
     #[test]

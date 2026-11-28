@@ -4,13 +4,16 @@ use crate::mojang::Rule;
 #[derive(Default, Clone, Debug)]
 pub struct Features {
     pub has_custom_resolution: bool,
+    /// เปิดเกมแล้วเข้าเซิร์ฟเวอร์ทันที (1.20+)
+    pub is_quick_play_multiplayer: bool,
 }
 
 impl Features {
     fn get(&self, name: &str) -> bool {
         match name {
             "has_custom_resolution" => self.has_custom_resolution,
-            // is_demo_user, has_quick_plays_support, is_quick_play_* : ยังไม่รองรับ
+            "is_quick_play_multiplayer" => self.is_quick_play_multiplayer,
+            // is_demo_user, has_quick_plays_support, is_quick_play_singleplayer/realms : ไม่ใช้
             _ => false,
         }
     }
@@ -88,7 +91,7 @@ mod tests {
     fn feature_rules() {
         let r = rules(r#"[{"action":"allow","features":{"has_custom_resolution":true}}]"#);
         assert!(!allowed(Some(&r), &Features::default()));
-        assert!(allowed(Some(&r), &Features { has_custom_resolution: true }));
+        assert!(allowed(Some(&r), &Features { has_custom_resolution: true, ..Default::default() }));
         let demo = rules(r#"[{"action":"allow","features":{"is_demo_user":true}}]"#);
         assert!(!allowed(Some(&demo), &Features::default()));
     }

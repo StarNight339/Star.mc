@@ -44,6 +44,15 @@ export interface Instance {
   height: number | null;
   created: number;
   lastPlayed: number | null;
+  /** instance ที่สร้างจาก modpack */
+  pack: PackSource | null;
+}
+
+export interface PackSource {
+  /** มีค่า = อัปเดตอัตโนมัติจาก URL นี้ก่อนเล่น */
+  url: string | null;
+  name: string;
+  versionId: string;
 }
 
 export interface Settings {
@@ -55,6 +64,55 @@ export interface Settings {
   minimizeOnLaunch: boolean;
   showSnapshots: boolean;
   msClientId: string | null;
+  servers: SavedServer[];
+}
+
+export interface SavedServer {
+  name: string;
+  address: string;
+  /** null = ใช้ instance ที่เลือกอยู่ */
+  instanceId: string | null;
+}
+
+export interface ServerStatus {
+  address: string;
+  motd: string;
+  version: string;
+  protocol: number;
+  online: number;
+  max: number;
+  sample: string[];
+  favicon: string | null;
+  latencyMs: number;
+}
+
+export type ModKind = "mod" | "resourcepack" | "shader";
+
+export interface ModHit {
+  projectId: string;
+  slug: string;
+  title: string;
+  description: string;
+  author: string;
+  iconUrl: string | null;
+  downloads: number;
+}
+
+export interface ModSearch {
+  hits: ModHit[];
+  total: number;
+}
+
+export interface InstalledMod {
+  file: string;
+  enabled: boolean;
+  title: string | null;
+  iconUrl: string | null;
+  projectId: string | null;
+  version: string | null;
+  update: string | null;
+  /** ติดตั้งโดย modpack */
+  managed: boolean;
 }
 
 export interface Account {
@@ -83,6 +141,8 @@ export type Stage =
   | "assets"
   | "java"
   | "loader"
+  | "modpack"
+  | "mods"
   | "done"
   | "launching"
   | "running";
@@ -108,8 +168,27 @@ export const api = {
     invoke<Instance>("create_instance", { name, version, loader, loaderVersion }),
   updateInstance: (instance: Instance) => invoke<Instance>("update_instance", { instance }),
   deleteInstance: (id: string) => invoke<void>("delete_instance", { id }),
-  openInstanceFolder: (id: string) => invoke<void>("open_instance_folder", { id }),
+  openInstanceFolder: (id: string, sub?: string) => invoke<void>("open_instance_folder", { id, sub }),
+
+  searchMods: (id: string, kind: ModKind, query: string, sort: string, offset: number) =>
+    invoke<ModSearch>("search_mods", { id, kind, query, sort, offset }),
+  listMods: (id: string, kind: ModKind) => invoke<InstalledMod[]>("list_mods", { id, kind }),
+  installMod: (id: string, kind: ModKind, projectId: string) =>
+    invoke<string[]>("install_mod", { id, kind, projectId }),
+  updateMod: (id: string, kind: ModKind, file: string) => invoke<void>("update_mod", { id, kind, file }),
+  setModEnabled: (id: string, kind: ModKind, file: string, enabled: boolean) =>
+    invoke<string>("set_mod_enabled", { id, kind, file, enabled }),
+  removeMod: (id: string, kind: ModKind, file: string) => invoke<void>("remove_mod", { id, kind, file }),
+
+  pingServer: (address: string) => invoke<ServerStatus>("ping_server", { address }),
+  stopGame: () => invoke<void>("stop_game"),
   openDataFolder: () => invoke<void>("open_data_folder"),
+
+  pickModpackFile: () => invoke<string | null>("pick_modpack_file"),
+  /** source = URL หรือ path ของไฟล์ .mrpack */
+  importModpack: (source: string, sync: boolean) => invoke<Instance>("import_modpack", { source, sync }),
+  /** คืน true ถ้ามีเวอร์ชันใหม่ */
+  syncInstance: (id: string) => invoke<boolean>("sync_instance", { id }),
 
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
@@ -117,8 +196,9 @@ export const api = {
   detectJavas: () => invoke<JavaInfo[]>("detect_javas"),
   checkJava: (path: string) => invoke<JavaInfo>("check_java", { path }),
 
-  launchInstance: (id: string, username: string, offline: boolean) =>
-    invoke<void>("launch_instance", { id, username, offline }),
+  /** join = host[:port] ของเซิร์ฟเวอร์ที่จะเข้าทันทีหลังเปิดเกม */
+  launchInstance: (id: string, username: string, offline: boolean, join: string | null = null) =>
+    invoke<void>("launch_instance", { id, username, offline, join }),
 
   listAccounts: () => invoke<Account[]>("list_accounts"),
   loginMicrosoft: () => invoke<Account>("login_microsoft"),
@@ -146,6 +226,8 @@ export const stageLabel: Record<Stage, string> = {
   assets: "กำลังดาวน์โหลด assets",
   java: "กำลังเตรียม Java",
   loader: "กำลังติดตั้ง mod loader (ครั้งแรกอาจใช้เวลา 1–2 นาที)",
+  modpack: "กำลังติดตั้งไฟล์ modpack",
+  mods: "กำลังดาวน์โหลด",
   done: "ติดตั้งเสร็จแล้ว",
   launching: "กำลังเปิดเกม",
   running: "เกมกำลังทำงาน",
