@@ -274,7 +274,21 @@ pub async fn minecraft_session(http: &reqwest::Client, ms_access: &str, ms_refre
         .to_string();
     let expires_in = mc["expires_in"].as_u64().unwrap_or(86400);
 
-    // 4) โปรไฟล์ (404 = ยังไม่ได้ซื้อเกม)
+    // 4) ตรวจสิทธิ์: บัญชีต้องมี Minecraft: Java Edition (ซื้อเกมหรือผ่าน Game Pass)
+    let ent: Value = http
+        .get("https://api.minecraftservices.com/entitlements/mcstore")
+        .bearer_auth(&mc_token)
+        .send()
+        .await?
+        .error_for_status()
+        .map_err(|e| Error::msg(format!("ตรวจสิทธิ์การเล่นไม่สำเร็จ: {e}")))?
+        .json()
+        .await?;
+    if !owns_java(&ent) {
+        return Err(Error::msg("บัญชีนี้ไม่มี Minecraft: Java Edition — ต้องซื้อเกมก่อนจึงจะเล่นได้"));
+    }
+
+    // 5) โปรไฟล์ (404 = ยังไม่ได้ตั้งชื่อผู้เล่น)
     let res = http
         .get("https://api.minecraftservices.com/minecraft/profile")
         .bearer_auth(&mc_token)
@@ -307,6 +321,17 @@ pub async fn minecraft_session(http: &reqwest::Client, ms_access: &str, ms_refre
     })
 }
 
+/// ผลจาก /entitlements/mcstore มีสิทธิ์ Java Edition หรือไม่
+fn owns_java(ent: &Value) -> bool {
+    ent["items"]
+        .as_array()
+        .is_some_and(|items| {
+            items
+                .iter()
+                .any(|i| matches!(i["name"].as_str(), Some("product_minecraft" | "game_minecraft")))
+        })
+}
+
 /// อ่านค่าจาก payload ของ JWT (ไม่ตรวจลายเซ็น ใช้แค่อ่าน xuid)
 fn jwt_claim(jwt: &str, key: &str) -> Option<String> {
     let payload = jwt.split('.').nth(1)?;
@@ -325,6 +350,15 @@ fn jwt_claim(jwt: &str, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entitlements_check() {
+        let owned = json!({"items": [{"name": "product_minecraft"}, {"name": "game_minecraft"}]});
+        assert!(owns_java(&owned));
+        assert!(!owns_java(&json!({"items": []})));
+        assert!(!owns_java(&json!({"items": [{"name": "product_dungeons"}]})));
+        assert!(!owns_java(&json!({})));
+    }
 
     #[test]
     fn query_parsing() {

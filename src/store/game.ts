@@ -1,11 +1,13 @@
 import { create } from "zustand";
 import { api, events, LogLine, ProgressEvent, stageLabel } from "../lib/api";
 import { useData } from "./instances";
+import { canPlayOffline, useAccounts } from "./accounts";
 
 type Phase = "idle" | "installing" | "running" | "error";
 
 interface GameState {
   username: string;
+  offline: boolean;
   phase: Phase;
   /** instance ที่กำลังติดตั้ง/เล่นอยู่ */
   activeId?: string;
@@ -13,6 +15,7 @@ interface GameState {
   message?: string;
   logs: LogLine[];
   setUsername: (u: string) => void;
+  setOffline: (o: boolean) => void;
   play: (instanceId: string) => Promise<void>;
   clearLogs: () => void;
 }
@@ -29,6 +32,7 @@ function saved(key: string, fallback: string) {
 
 export const useGame = create<GameState>((set, get) => ({
   username: saved("username", "Player"),
+  offline: false,
   phase: "idle",
   logs: [],
 
@@ -41,12 +45,15 @@ export const useGame = create<GameState>((set, get) => ({
     set({ username });
   },
 
+  setOffline: (offline) => set({ offline }),
+
   play: async (instanceId) => {
     const { username, phase } = get();
+    const offline = get().offline && canPlayOffline(useAccounts.getState());
     if (phase === "installing" || phase === "running") return;
     set({ phase: "installing", activeId: instanceId, message: undefined, logs: [], progress: undefined });
     try {
-      await api.launchInstance(instanceId, username);
+      await api.launchInstance(instanceId, username, offline);
       set({ phase: "running", progress: undefined });
       // lastPlayed เปลี่ยน → รายการเรียงใหม่
       useData.getState().refreshInstances();

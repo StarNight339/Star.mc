@@ -20,6 +20,9 @@ pub struct StoredAccount {
     pub mc_token: String,
     pub mc_expires_at: u64,
     pub ms_refresh: String,
+    /// ผ่านการตรวจ entitlements แล้ว (บัญชีที่บันทึกไว้ก่อนมีการตรวจจะเป็น false จนกว่าจะต่ออายุ)
+    #[serde(default)]
+    pub owns_game: bool,
 }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
@@ -36,6 +39,7 @@ pub struct PublicAccount {
     pub name: String,
     pub skin_url: Option<String>,
     pub active: bool,
+    pub owns_game: bool,
 }
 
 /// Azure Client ID เริ่มต้นของ Star.mc (ไม่ใช่ความลับ — public client + PKCE)
@@ -85,6 +89,7 @@ fn public(store: &Store) -> Vec<PublicAccount> {
             name: a.name.clone(),
             skin_url: a.skin_url.clone(),
             active: store.active.as_deref() == Some(a.uuid.as_str()),
+            owns_game: a.owns_game,
         })
         .collect()
 }
@@ -98,7 +103,15 @@ fn from_session(s: Session) -> StoredAccount {
         mc_token: s.mc_access_token,
         mc_expires_at: s.mc_expires_at,
         ms_refresh: s.ms_refresh_token,
+        // minecraft_session ตรวจ entitlements แล้ว ถึงตรงนี้ได้แปลว่ามีเกม
+        owns_game: true,
     }
+}
+
+/// เล่นออฟไลน์ได้เฉพาะเมื่อเคยล็อกอินบัญชีที่มี Minecraft: Java Edition บนเครื่องนี้
+pub async fn can_play_offline() -> bool {
+    let _g = LOCK.lock().await;
+    load().accounts.iter().any(|a| a.owns_game)
 }
 
 pub async fn list() -> Vec<PublicAccount> {

@@ -62,6 +62,8 @@ export interface Account {
   name: string;
   skinUrl: string | null;
   active: boolean;
+  /** ผ่านการตรวจ entitlements แล้ว */
+  ownsGame: boolean;
 }
 
 export interface SystemInfo {
@@ -115,8 +117,8 @@ export const api = {
   detectJavas: () => invoke<JavaInfo[]>("detect_javas"),
   checkJava: (path: string) => invoke<JavaInfo>("check_java", { path }),
 
-  launchInstance: (id: string, username: string) =>
-    invoke<void>("launch_instance", { id, username }),
+  launchInstance: (id: string, username: string, offline: boolean) =>
+    invoke<void>("launch_instance", { id, username, offline }),
 
   listAccounts: () => invoke<Account[]>("list_accounts"),
   loginMicrosoft: () => invoke<Account>("login_microsoft"),

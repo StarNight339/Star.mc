@@ -284,12 +284,13 @@ pub async fn launch_instance(
     state: State<'_, AppState>,
     id: String,
     username: String,
+    offline: bool,
 ) -> Result<()> {
     if state.game_running.swap(true, Ordering::SeqCst) {
         return Err(Error::msg("เกมกำลังทำงานอยู่แล้ว"));
     }
     let result = async {
-        let account = resolve_account(&state, &username).await?;
+        let account = resolve_account(&state, offline, &username).await?;
         prepare_and_spawn(&app, &state, &id, account).await
     }
     .await;
@@ -299,9 +300,13 @@ pub async fn launch_instance(
     result
 }
 
-/// บัญชีที่ใช้เปิดเกม: บัญชี Microsoft ที่เลือกไว้ หรือ (เฉพาะ debug build) ชื่อออฟไลน์
-async fn resolve_account(state: &AppState, offline_name: &str) -> Result<Account> {
-    if let Some(acc) = accounts::active(&state.http).await? {
+/// บัญชีที่ใช้เปิดเกม: บัญชี Microsoft ที่เลือกไว้ หรือชื่อออฟไลน์
+/// (ออฟไลน์ได้เฉพาะเมื่อเคยล็อกอินบัญชีที่มีเกมบนเครื่องนี้แล้ว)
+async fn resolve_account(state: &AppState, offline: bool, offline_name: &str) -> Result<Account> {
+    if !offline {
+        let acc = accounts::active(&state.http)
+            .await?
+            .ok_or_else(|| Error::msg("กรุณาล็อกอินด้วยบัญชี Microsoft ก่อนเล่น"))?;
         return Ok(Account {
             username: acc.name,
             uuid: acc.uuid,
@@ -310,8 +315,10 @@ async fn resolve_account(state: &AppState, offline_name: &str) -> Result<Account
             user_type: "msa".into(),
         });
     }
-    if !cfg!(debug_assertions) {
-        return Err(Error::msg("กรุณาล็อกอินด้วยบัญชี Microsoft ก่อนเล่น"));
+    if !accounts::can_play_offline().await {
+        return Err(Error::msg(
+            "โหมดออฟไลน์ใช้ได้หลังจากล็อกอินบัญชี Microsoft ที่มี Minecraft: Java Edition อย่างน้อยหนึ่งครั้ง",
+        ));
     }
     let name = offline_name.trim();
     if name.is_empty() || name.len() > 16 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {

@@ -23,6 +23,8 @@ Microsoft OAuth 2.0 (authorization code + PKCE, consumers endpoint)
 ```
 
 - The app is a **public client**. It has no client secret, and the OAuth redirect goes back to a local loopback address (`http://localhost:<random port>`).
+- After sign-in, the launcher checks the account's **entitlements** (`/entitlements/mcstore`). An account that does not own Minecraft: Java Edition cannot play.
+- **Offline mode** works only after an account that owns the game has signed in on the same computer. It is meant for playing without an internet connection, not for getting around the purchase.
 - Tokens are stored **only on the user's own computer**. They are sent only to Microsoft, Xbox Live and Mojang.
 - Star.mc has no backend server and collects no user data.
 

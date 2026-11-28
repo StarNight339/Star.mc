@@ -56,3 +56,6 @@ events.onLoginStatus((status) => {
 });
 
 export const activeAccount = (s: AccountState) => s.accounts.find((a) => a.active);
+
+/** เล่นออฟไลน์ได้เมื่อเคยล็อกอินบัญชีที่มีเกมบนเครื่องนี้ (backend ตรวจซ้ำอีกชั้น) */
+export const canPlayOffline = (s: AccountState) => s.accounts.some((a) => a.ownsGame);
