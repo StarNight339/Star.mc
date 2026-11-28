@@ -38,16 +38,19 @@ pub struct PublicAccount {
     pub active: bool,
 }
 
-/// Azure Client ID: ฝังตอน build (STARMC_MS_CLIENT_ID) หรือกรอกเองในหน้าตั้งค่า
+/// Azure Client ID เริ่มต้นของ Star.mc (ไม่ใช่ความลับ — public client + PKCE)
+const DEFAULT_CLIENT_ID: &str = "097cf47c-30fd-40c9-abca-d3284816f98f";
+
+/// Azure Client ID: env ตอน build (STARMC_MS_CLIENT_ID) > หน้าตั้งค่า > ค่าเริ่มต้น
 pub fn client_id() -> Result<String> {
     if let Some(id) = option_env!("STARMC_MS_CLIENT_ID").filter(|s| !s.is_empty()) {
         return Ok(id.to_string());
     }
-    crate::settings::load()
+    Ok(crate::settings::load()
         .ms_client_id
         .filter(|s| !s.trim().is_empty())
         .map(|s| s.trim().to_string())
-        .ok_or_else(|| Error::msg("ยังไม่ได้ตั้ง Azure Client ID — ใส่ได้ที่หน้าตั้งค่า > บัญชี"))
+        .unwrap_or_else(|| DEFAULT_CLIENT_ID.to_string()))
 }
 
 fn file() -> std::path::PathBuf {
