@@ -35,6 +35,15 @@ interface DataState {
   updateInstance: (inst: Instance) => Promise<void>;
   deleteInstance: (id: string) => Promise<void>;
   saveSettings: (s: Settings) => Promise<void>;
+  /** เปิดหน้าต่างเลือกรูปแล้วตั้งเป็นพื้นหลัง (false = กดยกเลิก) */
+  pickBackground: () => Promise<boolean>;
+  clearBackground: () => Promise<void>;
+  pickInstanceIcon: (id: string) => Promise<boolean>;
+  clearInstanceIcon: (id: string) => Promise<void>;
+}
+
+function replaceInstance(list: Instance[], inst: Instance) {
+  return list.map((i) => (i.id === inst.id ? inst : i));
 }
 
 export const useData = create<DataState>((set, get) => ({
@@ -92,7 +101,31 @@ export const useData = create<DataState>((set, get) => ({
 
   updateInstance: async (inst) => {
     const saved = await api.updateInstance(inst);
-    set((s) => ({ instances: s.instances.map((i) => (i.id === saved.id ? saved : i)) }));
+    set((s) => ({ instances: replaceInstance(s.instances, saved) }));
+  },
+
+  pickBackground: async () => {
+    const path = await api.pickImage();
+    if (!path) return false;
+    set({ settings: await api.setBackground(path) });
+    return true;
+  },
+
+  clearBackground: async () => {
+    set({ settings: await api.clearBackground() });
+  },
+
+  pickInstanceIcon: async (id) => {
+    const path = await api.pickImage();
+    if (!path) return false;
+    const inst = await api.setInstanceIcon(id, path);
+    set((s) => ({ instances: replaceInstance(s.instances, inst) }));
+    return true;
+  },
+
+  clearInstanceIcon: async (id) => {
+    const inst = await api.clearInstanceIcon(id);
+    set((s) => ({ instances: replaceInstance(s.instances, inst) }));
   },
 
   deleteInstance: async (id) => {

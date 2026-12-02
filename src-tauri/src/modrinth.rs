@@ -95,7 +95,22 @@ pub struct SearchResult {
     pub total: u64,
 }
 
-fn facets(inst: &Instance, kind: Kind) -> Result<String> {
+/// facet ของฝั่งที่ใช้ได้ (ใน array เดียวกัน = OR, คนละ array = AND)
+/// side: "client" | "server" (ใช้ได้ฝั่งนั้น), "client_only" | "server_only", "both" (ต้องลงทั้งสองฝั่ง)
+fn side_facets(side: &str) -> Vec<Vec<String>> {
+    let usable = |s: &str| vec![format!("{s}_side:required"), format!("{s}_side:optional")];
+    let is = |s: &str, v: &str| vec![format!("{s}_side:{v}")];
+    match side {
+        "client" => vec![usable("client")],
+        "server" => vec![usable("server")],
+        "client_only" => vec![usable("client"), is("server", "unsupported")],
+        "server_only" => vec![usable("server"), is("client", "unsupported")],
+        "both" => vec![is("client", "required"), is("server", "required")],
+        _ => vec![],
+    }
+}
+
+fn facets(inst: &Instance, kind: Kind, side: &str) -> Result<String> {
     let mut f: Vec<Vec<String>> = vec![
         vec![format!("project_type:{}", kind.project_type())],
         vec![format!("versions:{}", inst.version)],
@@ -104,6 +119,9 @@ fn facets(inst: &Instance, kind: Kind) -> Result<String> {
         && let Some(l) = loaders(inst, kind)?
     {
         f.push(l.iter().map(|l| format!("categories:{l}")).collect());
+    }
+    if kind == Kind::Mod {
+        f.extend(side_facets(side));
     }
     Ok(serde_json::to_string(&f)?)
 }
@@ -114,6 +132,7 @@ pub async fn search(
     kind: Kind,
     query: &str,
     sort: &str,
+    side_filter: &str,
     offset: u32,
 ) -> Result<SearchResult> {
     let index = if ["relevance", "downloads", "follows", "newest", "updated"].contains(&sort) { sort } else { "relevance" };
@@ -121,7 +140,7 @@ pub async fn search(
         .get(format!("{API}/search"))
         .query(&[
             ("query", query.trim()),
-            ("facets", &facets(inst, kind)?),
+            ("facets", &facets(inst, kind, side_filter)?),
             ("index", index),
             ("offset", &offset.to_string()),
             ("limit", "20"),
@@ -471,11 +490,15 @@ mod tests {
 
     #[test]
     fn search_facets() {
-        let f = facets(&inst("quilt"), Kind::Mod).unwrap();
+        let f = facets(&inst("quilt"), Kind::Mod, "all").unwrap();
         assert_eq!(f, r#"[["project_type:mod"],["versions:1.21.1"],["categories:quilt","categories:fabric"]]"#);
-        let f = facets(&inst("vanilla"), Kind::Resourcepack).unwrap();
+        let f = facets(&inst("vanilla"), Kind::Resourcepack, "client").unwrap();
         assert_eq!(f, r#"[["project_type:resourcepack"],["versions:1.21.1"]]"#);
-        assert!(facets(&inst("vanilla"), Kind::Mod).is_err());
+        assert!(facets(&inst("vanilla"), Kind::Mod, "all").is_err());
+        let f = facets(&inst("fabric"), Kind::Mod, "client_only").unwrap();
+        assert!(f.ends_with(r#"["client_side:required","client_side:optional"],["server_side:unsupported"]]"#), "{f}");
+        let f = facets(&inst("fabric"), Kind::Mod, "both").unwrap();
+        assert!(f.ends_with(r#"["client_side:required"],["server_side:required"]]"#), "{f}");
     }
 
     /// `cargo test real_modrinth -- --ignored --nocapture`
@@ -484,7 +507,7 @@ mod tests {
     async fn real_modrinth() {
         let http = reqwest::Client::builder().user_agent("StarMC-Launcher/test").build().unwrap();
         let i = inst("fabric");
-        let r = search(&http, &i, Kind::Mod, "sodium", "relevance", 0).await.unwrap();
+        let r = search(&http, &i, Kind::Mod, "sodium", "relevance", "all", 0).await.unwrap();
         println!("ผลค้นหา {} รายการ, อันแรก {}", r.total, r.hits[0].title);
         assert!(r.hits.iter().any(|h| h.slug == "sodium"));
         // Fabric API ต้องมีเวอร์ชันสำหรับ 1.21.1 และมี dependency ที่ resolve ได้

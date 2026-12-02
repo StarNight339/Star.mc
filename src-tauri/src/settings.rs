@@ -19,6 +19,12 @@ pub struct Settings {
     pub ms_client_id: Option<String>,
     /// เซิร์ฟเวอร์ที่บันทึกไว้ (แสดงสถานะที่หน้าแรก)
     pub servers: Vec<SavedServer>,
+    /// ภาพพื้นหลังหน้าแรก: ชื่อไฟล์ใน backgrounds/ (None = พื้นหลังดาวเดิม)
+    pub background: Option<String>,
+    /// ความมืดของ overlay บนพื้นหลัง 0–90 (%)
+    pub background_dim: u8,
+    /// เบลอพื้นหลัง 0–20 (px)
+    pub background_blur: u8,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -43,6 +49,9 @@ impl Default for Settings {
             show_snapshots: false,
             ms_client_id: None,
             servers: Vec::new(),
+            background: None,
+            background_dim: 40,
+            background_blur: 0,
         }
     }
 }

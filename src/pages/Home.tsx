@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, LogIn, Package, Plus, Terminal, User, Wifi, WifiOff } from "lucide-react";
+import { Check, ChevronDown, Image as ImageIcon, LogIn, Package, Plus, Terminal, User, Wifi, WifiOff } from "lucide-react";
+import { BackgroundControls, BackgroundImage, useBackgroundUrl } from "../components/Background";
 import { activeAccount, canPlayOffline, useAccounts } from "../store/accounts";
 import { loaderNames } from "../lib/api";
 import { SkinHead } from "../components/Accounts";
@@ -10,7 +11,7 @@ import { PlayButton } from "../components/PlayButton";
 import { progressRatio, progressText, useGame } from "../store/game";
 import { selectedInstance, useData } from "../store/instances";
 import { useUi } from "../store/ui";
-import { Button, timeAgo } from "../components/ui";
+import { Button, InstanceIcon, timeAgo } from "../components/ui";
 
 export function Home() {
   const { username, setUsername, offline, setOffline, phase, progress, message, logs, play } = useGame();
@@ -21,19 +22,33 @@ export function Home() {
   const playOffline = offline && offlineAllowed;
   const openAccounts = useAccounts((s) => s.openModal);
 
+  const settings = useData((s) => s.settings);
+  const bg = useBackgroundUrl();
+
   const far = useParallax(8);
   const mid = useParallax(20);
   const near = useParallax(38);
 
   return (
     <div className="relative h-full overflow-hidden">
-      {/* เลเยอร์ parallax: ไกล → ใกล้ */}
-      <motion.div aria-hidden style={far} className="starfield absolute -inset-10" />
-      <motion.div aria-hidden style={mid} className="absolute -inset-16">
-        <div className="absolute right-[8%] top-[6%] size-[420px] rounded-full bg-accent/25 blur-[110px]" />
-        <div className="absolute bottom-[0%] left-[5%] size-[360px] rounded-full bg-accent-2/20 blur-[100px]" />
-      </motion.div>
-      <motion.div aria-hidden style={near} className="starfield-near absolute -inset-20" />
+      {bg ? (
+        // รูปที่ผู้ใช้ตั้ง: parallax เบา ๆ (ขยายเกินขอบไว้แล้ว เลื่อนแล้วไม่เห็นขอบ)
+        <motion.div aria-hidden style={far} className="absolute -inset-10">
+          <BackgroundImage src={bg} dim={settings?.backgroundDim ?? 40} blur={settings?.backgroundBlur ?? 0} />
+        </motion.div>
+      ) : (
+        <>
+          {/* เลเยอร์ parallax: ไกล → ใกล้ */}
+          <motion.div aria-hidden style={far} className="starfield absolute -inset-10" />
+          <motion.div aria-hidden style={mid} className="absolute -inset-16">
+            <div className="absolute right-[8%] top-[6%] size-[420px] rounded-full bg-accent/25 blur-[110px]" />
+            <div className="absolute bottom-[0%] left-[5%] size-[360px] rounded-full bg-accent-2/20 blur-[100px]" />
+          </motion.div>
+          <motion.div aria-hidden style={near} className="starfield-near absolute -inset-20" />
+        </>
+      )}
+
+      <BackgroundMenu />
 
       {/* เนื้อหาที่กดได้ต้องอยู่นิ่ง: parallax ใช้เฉพาะพื้นหลัง */}
       <div className="relative flex h-full flex-col justify-end p-10">
@@ -143,6 +158,52 @@ export function Home() {
   );
 }
 
+/** ปุ่มมุมขวาบน: ตั้งค่าพื้นหลัง */
+function BackgroundMenu() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="absolute right-4 top-4 z-30">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-label="ตั้งค่าพื้นหลัง"
+        title="ตั้งค่าพื้นหลัง"
+        className={`grid size-9 place-items-center rounded-xl ring-1 ring-white/10 backdrop-blur-md transition-colors ${
+          open ? "bg-white/20 text-white" : "bg-black/20 text-muted hover:bg-white/10 hover:text-white"
+        }`}
+      >
+        <ImageIcon size={17} />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ type: "spring", stiffness: 500, damping: 34 }}
+            className="glass-strong absolute right-0 top-full mt-2 w-80 rounded-2xl p-4"
+          >
+            <h3 className="mb-3 text-sm font-semibold">พื้นหลังหน้าแรก</h3>
+            <BackgroundControls />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 function InstancePicker() {
   const { instances, select, selectedId } = useData();
   const current = useData(selectedInstance);
@@ -158,9 +219,13 @@ function InstancePicker() {
         onClick={() => setOpen((o) => !o)}
         className="flex w-full min-w-52 items-center gap-3 rounded-2xl bg-white/5 px-4 py-3 text-left ring-1 ring-white/10 hover:bg-white/10 disabled:opacity-60"
       >
-        <div className="grid size-9 place-items-center rounded-lg bg-white/10">
-          <Package size={18} />
-        </div>
+        {current ? (
+          <InstanceIcon inst={current} size={36} />
+        ) : (
+          <div className="grid size-9 place-items-center rounded-lg bg-white/10">
+            <Package size={18} />
+          </div>
+        )}
         <div className="min-w-0 text-sm">
           <div className="text-xs text-muted">
             {current ? `${loaderNames[current.loader] ?? current.loader} ${current.version}` : "Instance"}

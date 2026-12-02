@@ -15,7 +15,12 @@ const items: { id: Page; label: string; icon: typeof Home }[] = [
 const spring = { type: "spring", stiffness: 500, damping: 30 } as const;
 
 export function Sidebar() {
-  const { page, setPage } = useUi();
+  const { page, setPage: go, setOpenInstance } = useUi();
+  // กด Instances ซ้ำตอนอยู่หน้ารายละเอียด → กลับหน้ารวม
+  const setPage = (p: typeof page) => {
+    if (p === "instances" && page === "instances") setOpenInstance(null);
+    go(p);
+  };
   return (
     <nav className="glass relative z-20 m-2 mr-0 flex w-16 shrink-0 flex-col items-center gap-2 rounded-2xl py-3">
       <motion.div

@@ -3,6 +3,7 @@ mod auth;
 mod commands;
 mod download;
 mod error;
+mod images;
 mod install;
 mod instance;
 mod java;
@@ -53,6 +54,11 @@ pub fn run() {
             commands::open_data_folder,
             commands::get_settings,
             commands::save_settings,
+            commands::pick_image,
+            commands::set_background,
+            commands::clear_background,
+            commands::set_instance_icon,
+            commands::clear_instance_icon,
             commands::system_info,
             commands::detect_javas,
             commands::check_java,

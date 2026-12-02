@@ -5,6 +5,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { useUpdater } from "../store/updater";
 import { api, Settings as SettingsT } from "../lib/api";
 import { useData } from "../store/instances";
+import { BackgroundControls } from "../components/Background";
 import { Button, Field, inputClass, JavaSelect, RamSlider, ResolutionInput, Toggle } from "../components/ui";
 
 export function Settings() {
@@ -26,7 +27,11 @@ export function Settings() {
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(async () => {
         try {
-          await saveSettings(next);
+          // ค่าพื้นหลังแก้จากตัวควบคุมของมันเอง ใช้ค่าล่าสุดใน store แทนค่าในร่าง
+          const cur = useData.getState().settings;
+          await saveSettings(
+            cur ? { ...next, backgroundDim: cur.backgroundDim, backgroundBlur: cur.backgroundBlur } : next,
+          );
           setError(undefined);
           setSavedFlash(true);
           window.setTimeout(() => setSavedFlash(false), 1200);
@@ -61,6 +66,10 @@ export function Settings() {
         </AnimatePresence>
       </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
+
+      <Section title="หน้าตา — พื้นหลังหน้าแรก">
+        <BackgroundControls preview />
+      </Section>
 
       <Section title="หน่วยความจำ (RAM)">
         <RamSlider value={draft.ramMb} onChange={(ramMb) => patch({ ramMb })} />

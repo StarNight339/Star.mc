@@ -1,5 +1,5 @@
 // ตัวเชื่อมกับคำสั่ง Rust (src-tauri/src/commands.rs)
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 export interface VersionEntry {
@@ -46,6 +46,8 @@ export interface Instance {
   lastPlayed: number | null;
   /** instance ที่สร้างจาก modpack */
   pack: PackSource | null;
+  /** ชื่อไฟล์รูปในโฟลเดอร์ instance (null = ใช้ตัวอักษร) */
+  icon: string | null;
 }
 
 export interface PackSource {
@@ -65,6 +67,12 @@ export interface Settings {
   showSnapshots: boolean;
   msClientId: string | null;
   servers: SavedServer[];
+  /** ชื่อไฟล์ใน <dataDir>/backgrounds (เปลี่ยนผ่าน setBackground เท่านั้น) */
+  background: string | null;
+  /** 0–90 % */
+  backgroundDim: number;
+  /** 0–20 px */
+  backgroundBlur: number;
 }
 
 export interface SavedServer {
@@ -102,6 +110,43 @@ export interface ModHit {
 
 /** ต้องลงฝั่งไหน (ข้อมูลจาก Modrinth) */
 export type Side = "required" | "optional" | "unsupported" | "unknown";
+
+/** ตัวกรองฝั่งตอนค้นหา (ดู side_facets ใน modrinth.rs) */
+export type SideFilter = "all" | "client" | "server" | "client_only" | "server_only" | "both";
+
+export const sideFilters: { id: SideFilter; label: string }[] = [
+  { id: "all", label: "ทุกฝั่ง" },
+  { id: "client", label: "ใช้ได้ฝั่ง Client" },
+  { id: "server", label: "ใช้ได้ฝั่ง Server" },
+  { id: "client_only", label: "Client เท่านั้น" },
+  { id: "server_only", label: "Server เท่านั้น" },
+  { id: "both", label: "ต้องลงทั้งสองฝั่ง" },
+];
+
+/** ใช้กรองรายการที่ติดตั้งแล้วแบบเดียวกับ facet ของ Modrinth */
+export function matchSide(f: SideFilter, client: Side | null, server: Side | null) {
+  const ok = (s: Side | null) => s === "required" || s === "optional";
+  switch (f) {
+    case "all":
+      return true;
+    case "client":
+      return ok(client);
+    case "server":
+      return ok(server);
+    case "client_only":
+      return ok(client) && server === "unsupported";
+    case "server_only":
+      return ok(server) && client === "unsupported";
+    case "both":
+      return client === "required" && server === "required";
+  }
+}
+
+/** URL ของไฟล์รูปในโฟลเดอร์ข้อมูล ผ่าน asset protocol (ชื่อไฟล์เปลี่ยนทุกครั้ง จึงไม่ติด cache) */
+export function localImage(dataDir: string | undefined, ...parts: string[]) {
+  if (!dataDir) return undefined;
+  return convertFileSrc([dataDir, ...parts].join("\\"));
+}
 
 export interface ModSearch {
   hits: ModHit[];
@@ -177,8 +222,8 @@ export const api = {
   deleteInstance: (id: string) => invoke<void>("delete_instance", { id }),
   openInstanceFolder: (id: string, sub?: string) => invoke<void>("open_instance_folder", { id, sub }),
 
-  searchMods: (id: string, kind: ModKind, query: string, sort: string, offset: number) =>
-    invoke<ModSearch>("search_mods", { id, kind, query, sort, offset }),
+  searchMods: (id: string, kind: ModKind, query: string, sort: string, side: SideFilter, offset: number) =>
+    invoke<ModSearch>("search_mods", { id, kind, query, sort, side, offset }),
   listMods: (id: string, kind: ModKind) => invoke<InstalledMod[]>("list_mods", { id, kind }),
   installMod: (id: string, kind: ModKind, projectId: string) =>
     invoke<string[]>("install_mod", { id, kind, projectId }),
@@ -196,6 +241,12 @@ export const api = {
   importModpack: (source: string, sync: boolean) => invoke<Instance>("import_modpack", { source, sync }),
   /** คืน true ถ้ามีเวอร์ชันใหม่ */
   syncInstance: (id: string) => invoke<boolean>("sync_instance", { id }),
+
+  pickImage: () => invoke<string | null>("pick_image"),
+  setBackground: (path: string) => invoke<Settings>("set_background", { path }),
+  clearBackground: () => invoke<Settings>("clear_background"),
+  setInstanceIcon: (id: string, path: string) => invoke<Instance>("set_instance_icon", { id, path }),
+  clearInstanceIcon: (id: string) => invoke<Instance>("clear_instance_icon", { id }),
 
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),

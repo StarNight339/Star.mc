@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Boxes, FileArchive, FolderOpen, Link, PackageOpen, Pencil, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Boxes, Check, FileArchive, FolderOpen, Link, PackageOpen, Pencil, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { InstanceDetail } from "./InstanceDetail";
 import { api, events, Instance, LoaderId, loaderNames, ProgressEvent } from "../lib/api";
 import { progressText } from "../store/game";
 import { useData } from "../store/instances";
@@ -11,6 +12,7 @@ import {
   Field,
   IconButton,
   inputClass,
+  InstanceIcon,
   JavaSelect,
   LoaderSelect,
   Modal,
@@ -28,8 +30,11 @@ export function Instances() {
   const [editing, setEditing] = useState<Instance | null>(null);
   const [deleting, setDeleting] = useState<Instance | null>(null);
   const { play, phase } = useGame();
-  const setPage = useUi((s) => s.setPage);
+  const { setPage, openInstance, setOpenInstance } = useUi();
   const busy = phase === "installing" || phase === "running";
+
+  const opened = instances.find((i) => i.id === openInstance);
+  if (opened) return <InstanceDetail key={opened.id} inst={opened} onBack={() => setOpenInstance(null)} />;
 
   return (
     <div className="p-8">
@@ -69,15 +74,17 @@ export function Instances() {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.9 }}
                   transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                  onClick={() => select(inst.id)}
-                  className={`glass group cursor-pointer rounded-2xl p-4 transition-shadow ${
+                  onClick={() => {
+                    select(inst.id);
+                    setOpenInstance(inst.id);
+                  }}
+                  title="เปิดจัดการ instance"
+                  className={`glass group cursor-pointer rounded-2xl p-4 transition-shadow hover:bg-white/[0.07] ${
                     active ? "ring-2 ring-accent/70 shadow-[0_0_30px_-8px] shadow-accent/60" : ""
                   }`}
                 >
                   <div className="flex items-start gap-3">
-                    <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent/40 to-accent-2/30 text-lg font-bold">
-                      {inst.name.slice(0, 1).toUpperCase()}
-                    </div>
+                    <InstanceIcon inst={inst} size={48} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold">{inst.name}</div>
                       <div className="text-xs text-muted">
@@ -98,7 +105,7 @@ export function Instances() {
                       <div className="mt-1 text-[11px] text-muted">{timeAgo(inst.lastPlayed)}</div>
                     </div>
                   </div>
-                  <div className="mt-4 flex items-center gap-1">
+                  <div className="mt-4 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                     <Button
                       variant={active ? "primary" : "ghost"}
                       className="flex-1 py-1.5"
@@ -214,7 +221,7 @@ function CreateModal({ open, onClose }: { open: boolean; onClose: () => void }) 
 }
 
 /** ฟัง progress จาก Rust ระหว่างที่ `active` เป็น true */
-function useProgress(active: boolean) {
+export function useProgress(active: boolean) {
   const [progress, setProgress] = useState<ProgressEvent>();
   useEffect(() => {
     if (!active) return setProgress(undefined);
@@ -399,30 +406,50 @@ function PackSection({ draft, patch }: { draft: Instance; patch: (p: Partial<Ins
 }
 
 export function InstanceEditor({ instance, onClose }: { instance: Instance | null; onClose: () => void }) {
+  return (
+    <Modal open={!!instance} onClose={onClose} title={`ตั้งค่า ${instance?.name ?? ""}`} width="max-w-xl">
+      {instance && <InstanceSettingsForm instance={instance} onSaved={onClose} onCancel={onClose} />}
+    </Modal>
+  );
+}
+
+/** ฟอร์มตั้งค่า instance — ใช้ทั้งใน Modal และแท็บ "ตั้งค่า" ของหน้ารายละเอียด */
+export function InstanceSettingsForm({
+  instance,
+  onSaved,
+  onCancel,
+}: {
+  instance: Instance;
+  onSaved?: () => void;
+  onCancel?: () => void;
+}) {
   const { settings, updateInstance } = useData();
-  const [draft, setDraft] = useState<Instance | null>(null);
+  const [draft, setDraft] = useState<Instance>(instance);
   const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     setDraft(instance);
     setError(undefined);
-  }, [instance]);
+  }, [instance.id]);
 
-  const patch = (p: Partial<Instance>) => setDraft((d) => (d ? { ...d, ...p } : d));
+  const patch = (p: Partial<Instance>) => {
+    setSaved(false);
+    setDraft((d) => ({ ...d, ...p }));
+  };
 
   async function save() {
-    if (!draft) return;
     try {
       await updateInstance(draft);
-      onClose();
+      setError(undefined);
+      setSaved(true);
+      onSaved?.();
     } catch (e) {
       setError(String(e));
     }
   }
 
   return (
-    <Modal open={!!instance} onClose={onClose} title={`ตั้งค่า ${instance?.name ?? ""}`} width="max-w-xl">
-      {draft && (
         <div className="flex flex-col gap-5">
           <Field label="ชื่อ">
             <input
@@ -495,19 +522,26 @@ export function InstanceEditor({ instance, onClose }: { instance: Instance | nul
           </Field>
 
           {error && <p className="text-sm text-red-300">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <Button onClick={onClose}>ยกเลิก</Button>
+          <div className="flex items-center justify-end gap-2">
+            {saved && !onSaved && (
+              <span className="mr-auto flex items-center gap-1 text-sm text-emerald-300">
+                <Check size={15} /> บันทึกแล้ว
+              </span>
+            )}
+            {onCancel ? (
+              <Button onClick={onCancel}>ยกเลิก</Button>
+            ) : (
+              <Button onClick={() => patch(instance)}>คืนค่าเดิม</Button>
+            )}
             <Button variant="primary" onClick={save}>
               บันทึก
             </Button>
           </div>
         </div>
-      )}
-    </Modal>
   );
 }
 
-function DeleteModal({ instance, onClose }: { instance: Instance | null; onClose: () => void }) {
+export function DeleteModal({ instance, onClose }: { instance: Instance | null; onClose: () => void }) {
   const deleteInstance = useData((s) => s.deleteInstance);
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string>();

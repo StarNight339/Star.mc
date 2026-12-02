@@ -10,7 +10,7 @@ use crate::progress::Progress;
 use crate::settings::{self, Settings};
 use crate::loaders::{self, LoaderVersion};
 use crate::modrinth::{self, Installed, Kind, SearchResult};
-use crate::{install, modpack, paths, server};
+use crate::{images, install, modpack, paths, server};
 use md5::{Digest, Md5};
 use serde::Serialize;
 use std::process::Stdio;
@@ -119,6 +119,8 @@ pub async fn update_instance(instance: Instance) -> Result<Instance> {
         let old = instance::load(&instance.id)?;
         let mut inst = instance;
         inst.created = old.created;
+        // รูปเปลี่ยนผ่าน set_instance_icon เท่านั้น
+        inst.icon = old.icon;
         // UI ปิดการอัปเดตอัตโนมัติได้อย่างเดียว เปลี่ยน URL/ข้อมูล pack เองไม่ได้
         let keep_sync = inst.pack.as_ref().is_some_and(|p| p.url.is_some());
         inst.pack = old.pack.map(|mut p| {
@@ -230,7 +232,12 @@ pub async fn open_data_folder() -> Result<()> {
 
 #[tauri::command]
 pub async fn get_settings() -> Result<Settings> {
-    blocking(|| Ok(settings::load())).await
+    blocking(|| {
+        let mut s = settings::load();
+        s.background = s.background.filter(|n| images::valid_name(n, "bg"));
+        Ok(s)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -240,8 +247,80 @@ pub async fn save_settings(settings: Settings) -> Result<Settings> {
         if s.java_path.as_deref().is_some_and(|p| p.trim().is_empty()) {
             s.java_path = None;
         }
+        // พื้นหลังเปลี่ยนผ่าน set_background/clear_background เท่านั้น
+        s.background = settings::load().background;
+        s.background_dim = s.background_dim.min(90);
+        s.background_blur = s.background_blur.min(20);
         settings::save(&s)?;
         Ok(s)
+    })
+    .await
+}
+
+// ---------- รูป (พื้นหลัง / ไอคอน instance) ----------
+
+/// เปิดหน้าต่างเลือกรูป
+#[tauri::command]
+pub async fn pick_image(app: AppHandle) -> Result<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("เลือกรูป")
+            .add_filter("รูปภาพ", &["png", "apng", "jpg", "jpeg", "webp", "gif"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| Error::msg(e.to_string()))?;
+    Ok(picked
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub async fn set_background(path: String) -> Result<Settings> {
+    blocking(move || {
+        let name = images::import(std::path::Path::new(&path), &images::backgrounds_dir(), "bg")?;
+        let mut s = settings::load();
+        s.background = Some(name);
+        settings::save(&s)?;
+        Ok(s)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn clear_background() -> Result<Settings> {
+    blocking(|| {
+        images::remove_all(&images::backgrounds_dir(), "bg", None);
+        let mut s = settings::load();
+        s.background = None;
+        settings::save(&s)?;
+        Ok(s)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_instance_icon(id: String, path: String) -> Result<Instance> {
+    blocking(move || {
+        let mut inst = instance::load(&id)?;
+        let name = images::import(std::path::Path::new(&path), &instance::dir(&id)?, "icon")?;
+        inst.icon = Some(name);
+        instance::save(&inst)?;
+        Ok(inst)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn clear_instance_icon(id: String) -> Result<Instance> {
+    blocking(move || {
+        let mut inst = instance::load(&id)?;
+        images::remove_all(&instance::dir(&id)?, "icon", None);
+        inst.icon = None;
+        instance::save(&inst)?;
+        Ok(inst)
     })
     .await
 }
@@ -357,10 +436,11 @@ pub async fn search_mods(
     kind: Kind,
     query: String,
     sort: String,
+    side: Option<String>,
     offset: u32,
 ) -> Result<SearchResult> {
     let inst = load_instance(id).await?;
-    modrinth::search(&state.http, &inst, kind, &query, &sort, offset).await
+    modrinth::search(&state.http, &inst, kind, &query, &sort, side.as_deref().unwrap_or("all"), offset).await
 }
 
 #[tauri::command]

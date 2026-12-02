@@ -3,7 +3,7 @@ import { ReactNode, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, ChevronDown, Coffee, Loader2, Search, X } from "lucide-react";
-import { api, JavaInfo, LoaderId, loaderNames, LoaderVersion } from "../lib/api";
+import { api, Instance, JavaInfo, LoaderId, loaderNames, LoaderVersion, localImage } from "../lib/api";
 import { useData } from "../store/instances";
 
 const press = {
@@ -389,6 +389,39 @@ export function ResolutionInput({
         placeholder="สูง"
         className={`${inputClass} w-28`}
       />
+    </div>
+  );
+}
+
+/** รูปของ instance (ถ้ามี) ไม่งั้นเป็นตัวอักษรแรกบนพื้นไล่สี */
+export function InstanceIcon({
+  inst,
+  size = 44,
+  className = "",
+}: {
+  inst: Pick<Instance, "id" | "name" | "icon">;
+  size?: number;
+  className?: string;
+}) {
+  const dataDir = useData((s) => s.system?.dataDir);
+  const [broken, setBroken] = useState<string | null>(null);
+  const src = inst.icon && broken !== inst.icon ? localImage(dataDir, "instances", inst.id, inst.icon) : undefined;
+  const box = { width: size, height: size, borderRadius: Math.round(size * 0.27) };
+  return src ? (
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      onError={() => setBroken(inst.icon)}
+      style={box}
+      className={`shrink-0 bg-white/5 object-cover ${className}`}
+    />
+  ) : (
+    <div
+      style={{ ...box, fontSize: size * 0.4 }}
+      className={`grid shrink-0 place-items-center bg-gradient-to-br from-accent/40 to-accent-2/30 font-bold ${className}`}
+    >
+      {inst.name.slice(0, 1).toUpperCase()}
     </div>
   );
 }

@@ -37,6 +37,9 @@ pub struct Instance {
     /// instance ที่สร้างจาก modpack
     #[serde(default)]
     pub pack: Option<PackSource>,
+    /// รูปของ instance: ชื่อไฟล์ icon-*.ext ในโฟลเดอร์ instance
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -93,8 +96,10 @@ pub fn list() -> Result<Vec<Instance>> {
         for e in entries.flatten() {
             let path = e.path().join(FILE);
             if let Ok(text) = std::fs::read_to_string(&path)
-                && let Ok(inst) = serde_json::from_str::<Instance>(&text)
+                && let Ok(mut inst) = serde_json::from_str::<Instance>(&text)
             {
+                // ชื่อไฟล์รูปที่แก้มือจนแปลก ๆ → ไม่แสดง
+                inst.icon = inst.icon.filter(|n| crate::images::valid_name(n, "icon"));
                 out.push(inst);
             }
         }
@@ -154,6 +159,7 @@ pub fn create(name: &str, version: &str, loader: &str, loader_version: Option<St
         created: now(),
         last_played: None,
         pack: None,
+        icon: None,
     };
     save(&inst)?;
     Ok(inst)
@@ -197,6 +203,7 @@ fn migrate_legacy_default() -> Result<()> {
         created: now(),
         last_played: None,
         pack: None,
+        icon: None,
     })
 }
 
