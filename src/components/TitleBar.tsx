@@ -14,10 +14,10 @@ export function TitleBar() {
         Star.mc Launcher
       </span>
       <div className="flex h-full">
-        <WinButton onClick={() => win.minimize()} label="ย่อ">
+        <WinButton onClick={() => win.minimize()} label="ย่อหน้าต่าง">
           <Minus size={14} />
         </WinButton>
-        <WinButton onClick={() => win.toggleMaximize()} label="ขยาย">
+        <WinButton onClick={() => win.toggleMaximize()} label="ขยายหน้าต่าง">
           <Square size={12} />
         </WinButton>
         <WinButton onClick={() => win.close()} label="ปิด" danger>

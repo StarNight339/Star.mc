@@ -24,7 +24,7 @@ export const useAccounts = create<AccountState>((set, get) => ({
 
   login: async () => {
     if (get().loggingIn) return;
-    set({ loggingIn: true, error: undefined, status: "กำลังเปิดเบราว์เซอร์..." });
+    set({ loggingIn: true, error: undefined, status: "กำลังเปิดเว็บเบราว์เซอร์..." });
     try {
       await api.loginMicrosoft();
       await get().refresh();

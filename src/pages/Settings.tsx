@@ -6,6 +6,8 @@ import { useUpdater } from "../store/updater";
 import { api, Settings as SettingsT } from "../lib/api";
 import { useData } from "../store/instances";
 import { BackgroundControls } from "../components/Background";
+import { AppearanceEditor } from "../components/AppearanceEditor";
+import { applyAppearance } from "../lib/appearance";
 import { Button, Field, inputClass, JavaSelect, RamSlider, ResolutionInput, Toggle } from "../components/ui";
 
 export function Settings() {
@@ -18,6 +20,12 @@ export function Settings() {
   useEffect(() => {
     if (settings && !draft) setDraft(settings);
   }, [settings, draft]);
+
+  // แสดงผลรูปลักษณ์ทันทีขณะแก้ ไม่ต้องรอบันทึก; ออกจากหน้านี้แล้วกลับไปใช้ค่าที่บันทึกไว้
+  useEffect(() => {
+    if (draft) applyAppearance(draft.appearance);
+  }, [draft?.appearance]);
+  useEffect(() => () => applyAppearance(useData.getState().settings?.appearance), []);
 
   // บันทึกอัตโนมัติ 400ms หลังแก้ล่าสุด
   function patch(p: Partial<SettingsT>) {
@@ -43,14 +51,14 @@ export function Settings() {
     });
   }
 
-  if (!draft) return <div className="p-8 text-muted">กำลังโหลด...</div>;
+  if (!draft) return <div className="p-5 text-muted lg:p-8">กำลังโหลด...</div>;
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-5 p-8">
+    <div className="mx-auto flex max-w-2xl flex-col gap-5 p-5 lg:p-8 2xl:max-w-3xl">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold">ตั้งค่า</h1>
-          <p className="text-sm text-muted">ค่าเริ่มต้นของทุก instance (แก้แยกรายชุดได้ในหน้า Instances)</p>
+          <p className="text-sm text-muted">ค่าเริ่มต้นสำหรับทุก Instance (สามารถปรับแยกรายการได้ในหน้า Instances)</p>
         </div>
         <AnimatePresence>
           {savedFlash && (
@@ -67,8 +75,15 @@ export function Settings() {
       </div>
       {error && <p className="text-sm text-red-300">{error}</p>}
 
-      <Section title="หน้าตา — พื้นหลังหน้าแรก">
+      <Section title="รูปลักษณ์ — ภาพพื้นหลังหน้าหลัก">
         <BackgroundControls preview />
+      </Section>
+
+      <Section title="ปรับแต่ง — ข้อความ ฟอนต์ และสีปุ่ม">
+        <AppearanceEditor
+          value={draft.appearance}
+          onChange={(p) => patch({ appearance: { ...draft.appearance, ...p } })}
+        />
       </Section>
 
       <Section title="หน่วยความจำ (RAM)">
@@ -80,14 +95,14 @@ export function Settings() {
       </Section>
 
       <Section title="เกม">
-        <Field label="ความละเอียดหน้าจอ" hint="เว้นว่าง = ค่าเริ่มต้นของเกม (854×480)">
+        <Field label="ความละเอียดหน้าจอ" hint="เว้นว่างไว้เพื่อใช้ค่าเริ่มต้นของเกม (854×480)">
           <ResolutionInput
             width={draft.width}
             height={draft.height}
             onChange={(width, height) => patch({ width, height })}
           />
         </Field>
-        <Field label="JVM arguments" hint="สำหรับผู้ใช้ขั้นสูง ใส่ผิดอาจทำให้เกมเปิดไม่ได้">
+        <Field label="JVM arguments" hint="สำหรับผู้ใช้ขั้นสูง การระบุค่าไม่ถูกต้องอาจทำให้เกมไม่สามารถเปิดได้">
           <input
             value={draft.jvmArgs}
             onChange={(e) => patch({ jvmArgs: e.target.value })}
@@ -100,7 +115,7 @@ export function Settings() {
       <Section title="บัญชี (สำหรับนักพัฒนา)">
         <Field
           label="Azure Client ID"
-          hint="ได้จาก App Registration ที่ portal.azure.com (Personal Microsoft accounts, redirect http://localhost) และต้องได้รับอนุมัติจาก Mojang ก่อนจึงจะล็อกอินได้"
+          hint="รับได้จาก App Registration ที่ portal.azure.com (Personal Microsoft accounts, redirect http://localhost) และต้องได้รับการอนุมัติจาก Mojang ก่อนจึงจะเข้าสู่ระบบได้"
         >
           <input
             value={draft.msClientId ?? ""}
@@ -113,12 +128,12 @@ export function Settings() {
 
       <Section title="Launcher">
         <Toggle
-          label="ย่อ launcher ตอนเกมเปิด แล้วเด้งกลับมาตอนปิดเกม"
+          label="ย่อ Launcher ขณะเล่นเกม และแสดงกลับมาเมื่อปิดเกม"
           checked={draft.minimizeOnLaunch}
           onChange={(minimizeOnLaunch) => patch({ minimizeOnLaunch })}
         />
         <Toggle
-          label="แสดงเวอร์ชัน snapshot"
+          label="แสดงเวอร์ชัน Snapshot"
           checked={draft.showSnapshots}
           onChange={(showSnapshots) => patch({ showSnapshots })}
         />
@@ -128,7 +143,7 @@ export function Settings() {
             <span className="block truncate text-xs text-muted">{system?.dataDir}</span>
           </span>
           <Button onClick={() => api.openDataFolder()}>
-            <FolderOpen size={15} /> เปิด
+            <FolderOpen size={15} /> เปิดโฟลเดอร์
           </Button>
         </div>
         <UpdateRow />
@@ -148,12 +163,12 @@ function UpdateRow() {
     status === "checking"
       ? "กำลังตรวจหาอัปเดต..."
       : status === "none"
-        ? "เป็นเวอร์ชันล่าสุดแล้ว"
+        ? "คุณใช้เวอร์ชันล่าสุดอยู่แล้ว"
         : status === "available" || status === "downloading"
-          ? `มีเวอร์ชันใหม่ ${update?.version}`
+          ? `พบเวอร์ชันใหม่ ${update?.version}`
           : status === "error"
-            ? `ตรวจไม่สำเร็จ: ${error}`
-            : "อัปเดตอัตโนมัติจาก GitHub Releases";
+            ? `ตรวจสอบไม่สำเร็จ: ${error}`
+            : "รับอัปเดตอัตโนมัติจาก GitHub Releases";
 
   return (
     <div className="flex items-center justify-between gap-4 text-sm">
@@ -165,7 +180,7 @@ function UpdateRow() {
       </span>
       {update && (status === "available" || status === "downloading") ? (
         <Button variant="primary" disabled={status === "downloading"} onClick={install}>
-          <Download size={15} /> {status === "downloading" ? "กำลังอัปเดต" : "อัปเดต"}
+          <Download size={15} /> {status === "downloading" ? "กำลังอัปเดต..." : "อัปเดต"}
         </Button>
       ) : (
         <Button disabled={status === "checking"} onClick={check}>

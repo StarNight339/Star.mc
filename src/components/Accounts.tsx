@@ -58,7 +58,7 @@ export function AccountsModal() {
               <SkinHead url={a.skinUrl} size={36} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{a.name}</div>
-                <div className="text-xs text-muted">{a.active ? "ใช้งานอยู่" : "คลิกเพื่อสลับ"}</div>
+                <div className="text-xs text-muted">{a.active ? "กำลังใช้งาน" : "คลิกเพื่อสลับบัญชี"}</div>
               </div>
               {a.active && <Check size={16} className="text-accent-2" />}
               <IconButton label="ออกจากระบบ" danger onClick={() => remove(a.uuid)}>
@@ -69,7 +69,7 @@ export function AccountsModal() {
         </AnimatePresence>
 
         {accounts.length === 0 && !loggingIn && (
-          <p className="text-sm text-muted">ยังไม่มีบัญชี ล็อกอินด้วยบัญชี Microsoft ที่ซื้อ Minecraft: Java Edition แล้ว</p>
+          <p className="text-sm text-muted">ยังไม่มีบัญชีในระบบ กรุณาเข้าสู่ระบบด้วยบัญชี Microsoft ที่เป็นเจ้าของ Minecraft: Java Edition</p>
         )}
 
         {loggingIn ? (
@@ -80,7 +80,7 @@ export function AccountsModal() {
           </div>
         ) : (
           <Button variant="primary" onClick={login} className="py-2.5">
-            <LogIn size={16} /> {accounts.length ? "เพิ่มบัญชี" : "ล็อกอินด้วย Microsoft"}
+            <LogIn size={16} /> {accounts.length ? "เพิ่มบัญชี" : "เข้าสู่ระบบด้วย Microsoft"}
           </Button>
         )}
 
@@ -95,7 +95,7 @@ export function AccountsModal() {
                 }}
                 className="mt-2 block text-accent-2 hover:underline"
               >
-                ไปที่ตั้งค่า
+                ไปยังหน้าตั้งค่า
               </button>
             )}
           </div>

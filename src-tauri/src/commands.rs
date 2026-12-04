@@ -251,6 +251,7 @@ pub async fn save_settings(settings: Settings) -> Result<Settings> {
         s.background = settings::load().background;
         s.background_dim = s.background_dim.min(90);
         s.background_blur = s.background_blur.min(20);
+        s.appearance.sanitize();
         settings::save(&s)?;
         Ok(s)
     })

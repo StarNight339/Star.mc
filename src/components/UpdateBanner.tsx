@@ -29,8 +29,8 @@ export function UpdateBanner() {
         >
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">มีเวอร์ชันใหม่ {update.version}</p>
-              <p className="text-xs text-muted">ตอนนี้ใช้ {update.currentVersion}</p>
+              <p className="text-sm font-semibold">พบเวอร์ชันใหม่ {update.version}</p>
+              <p className="text-xs text-muted">เวอร์ชันปัจจุบัน {update.currentVersion}</p>
             </div>
             {!downloading && (
               <button aria-label="ปิด" onClick={dismiss} className="rounded-lg p-1 text-muted hover:bg-white/10 hover:text-white">
@@ -49,13 +49,13 @@ export function UpdateBanner() {
                 />
               </div>
               <p className="flex items-center gap-1 text-xs text-muted">
-                <Loader2 size={11} className="animate-spin" /> กำลังดาวน์โหลด{pct !== null && ` ${pct}%`} — launcher
-                จะปิดแล้วเปิดใหม่เอง
+                <Loader2 size={11} className="animate-spin" /> กำลังดาวน์โหลด{pct !== null && ` ${pct}%`} — Launcher
+                จะรีสตาร์ทโดยอัตโนมัติ
               </p>
             </div>
           ) : (
             <Button variant="primary" className="py-1.5 text-sm" disabled={gameRunning} onClick={install}>
-              <Download size={14} /> {gameRunning ? "ปิดเกมก่อนถึงจะอัปเดตได้" : "อัปเดตเลย"}
+              <Download size={14} /> {gameRunning ? "กรุณาปิดเกมก่อนอัปเดต" : "อัปเดตทันที"}
             </Button>
           )}
         </motion.div>

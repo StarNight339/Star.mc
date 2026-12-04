@@ -63,7 +63,7 @@ export const useData = create<DataState>((set, get) => ({
       const list = await api.listVersions(snapshots);
       set({ versions: list.versions, latestRelease: list.latest_release, versionsError: undefined });
     } catch (e) {
-      set({ versionsError: `โหลดรายการเวอร์ชันไม่ได้: ${e}` });
+      set({ versionsError: `ไม่สามารถโหลดรายการเวอร์ชันได้: ${e}` });
     }
   },
 

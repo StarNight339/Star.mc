@@ -14,13 +14,13 @@ export function Mods() {
 
   if (!inst) {
     return (
-      <div className="p-8">
+      <div className="p-5 lg:p-8">
         <h1 className="text-2xl font-bold">มอด</h1>
         <div className="glass mt-6 grid place-items-center gap-3 rounded-2xl p-12 text-center">
           <Puzzle size={40} className="text-muted" />
-          <p className="text-muted">สร้าง instance ก่อน แล้วค่อยมาลงมอด</p>
+          <p className="text-muted">กรุณาสร้าง Instance ก่อนติดตั้งมอด</p>
           <Button variant="primary" onClick={() => setPage("instances")}>
-            ไปหน้า Instances
+            ไปยังหน้า Instances
           </Button>
         </div>
       </div>
@@ -28,7 +28,7 @@ export function Mods() {
   }
 
   return (
-    <div className="flex flex-col gap-5 p-8">
+    <div className="flex flex-col gap-5 p-5 lg:p-8">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">มอด</h1>
         <select

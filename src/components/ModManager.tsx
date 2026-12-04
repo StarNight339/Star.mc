@@ -41,7 +41,7 @@ export const kinds: { id: ModKind; label: string; icon: typeof Puzzle; folder: s
 
 const sorts = [
   { id: "relevance", label: "เกี่ยวข้องที่สุด" },
-  { id: "downloads", label: "ดาวน์โหลดมากสุด" },
+  { id: "downloads", label: "ยอดดาวน์โหลดสูงสุด" },
   { id: "updated", label: "อัปเดตล่าสุด" },
   { id: "newest", label: "ใหม่ล่าสุด" },
 ];
@@ -62,16 +62,16 @@ function SideTags({ client, server }: { client: Side | null; server: Side | null
   if (!c && !s) return null;
   const hint =
     c && !s
-      ? "ลงฝั่งผู้เล่นอย่างเดียว — ไม่ต้องลงที่เซิร์ฟเวอร์"
+      ? "ติดตั้งเฉพาะฝั่งผู้เล่น — ไม่จำเป็นต้องติดตั้งบนเซิร์ฟเวอร์"
       : s && !c
-        ? "ลงที่เซิร์ฟเวอร์อย่างเดียว — ผู้เล่นไม่ต้องลง"
+        ? "ติดตั้งเฉพาะบนเซิร์ฟเวอร์ — ผู้เล่นไม่จำเป็นต้องติดตั้ง"
         : client === "required" && server === "required"
-          ? "ต้องลงทั้งฝั่งผู้เล่นและเซิร์ฟเวอร์"
+          ? "จำเป็นต้องติดตั้งทั้งฝั่งผู้เล่นและเซิร์ฟเวอร์"
           : client === "required"
-            ? "ต้องลงฝั่งผู้เล่น — ลงที่เซิร์ฟเวอร์ด้วยก็ได้ (ไม่บังคับ)"
+            ? "จำเป็นต้องติดตั้งฝั่งผู้เล่น — ติดตั้งบนเซิร์ฟเวอร์ได้ตามต้องการ"
             : server === "required"
-              ? "ต้องลงที่เซิร์ฟเวอร์ — ฝั่งผู้เล่นลงด้วยก็ได้ (ไม่บังคับ)"
-              : "ลงฝั่งไหนก็ได้ (ไม่บังคับทั้งสองฝั่ง)";
+              ? "จำเป็นต้องติดตั้งบนเซิร์ฟเวอร์ — ติดตั้งฝั่งผู้เล่นได้ตามต้องการ"
+              : "ติดตั้งฝั่งใดก็ได้ (ไม่บังคับทั้งสองฝั่ง)";
   const tag = (label: string, side: Side | null, color: string) => (
     <span
       className={`rounded-md px-1.5 py-px text-[10px] font-medium ${color} ${
@@ -192,8 +192,8 @@ export function ModManager({ inst, kind }: { inst: Instance; kind: ModKind }) {
       <div className="glass grid place-items-center gap-3 rounded-2xl p-10 text-center">
         <Puzzle size={36} className="text-muted" />
         <p className="max-w-md text-muted">
-          <b className="text-white">{inst.name}</b> เป็น Vanilla — ต้องเปลี่ยน mod loader เป็น Fabric, Quilt, Forge หรือ
-          NeoForge ในตั้งค่า instance ก่อนถึงจะลงมอดได้ (Resource packs กับ Shaders ใช้ได้เลย)
+          <b className="text-white">{inst.name}</b> เป็น Vanilla — กรุณาเปลี่ยน Mod loader เป็น Fabric, Quilt, Forge หรือ
+          NeoForge ในการตั้งค่า Instance ก่อนติดตั้งมอด (Resource packs และ Shaders สามารถใช้งานได้ทันที)
         </p>
       </div>
     );
@@ -206,10 +206,10 @@ export function ModManager({ inst, kind }: { inst: Instance; kind: ModKind }) {
     <div className="flex flex-col gap-4">
       {gameRunning && (
         <p className="rounded-xl bg-amber-500/10 px-4 py-2 text-sm text-amber-200 ring-1 ring-amber-400/20">
-          เกมกำลังเปิดอยู่ — ปิดเกมก่อนถึงจะติดตั้ง/ลบได้
+          เกมกำลังทำงานอยู่ — กรุณาปิดเกมก่อนติดตั้งหรือลบรายการ
         </p>
       )}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Pills
           value={view}
           onChange={setView}
@@ -327,7 +327,7 @@ function InstalledList({
 
   const filters = useMemo(() => {
     if (!showSides) return [];
-    const all: { id: InstalledFilter; label: string }[] = [...sideFilters, { id: "unknown", label: "ไม่ทราบ" }];
+    const all: { id: InstalledFilter; label: string }[] = [...sideFilters, { id: "unknown", label: "ไม่ระบุ" }];
     return all
       .map((f) => ({ ...f, count: items.filter((m) => matches(f.id, m)).length }))
       .filter((f) => f.id === "all" || f.count > 0 || f.id === side);
@@ -363,7 +363,7 @@ function InstalledList({
           <Loader2 className="animate-spin text-muted" />
         ) : (
           <>
-            <p className="text-muted">ยังไม่มีอะไรติดตั้ง</p>
+            <p className="text-muted">ยังไม่มีรายการที่ติดตั้ง</p>
             <Button variant="primary" onClick={onBrowse}>
               <Search size={15} /> ค้นหาบน Modrinth
             </Button>
@@ -386,9 +386,9 @@ function InstalledList({
           />
         </label>
         {showSides && serverMods.length > 0 && (
-          <Button className="py-1.5 text-xs" onClick={copyServerList} title="คัดลอกรายชื่อมอดที่ต้อง/ลงที่เซิร์ฟเวอร์ได้">
+          <Button className="py-1.5 text-xs" onClick={copyServerList} title="คัดลอกรายชื่อมอดที่จำเป็นหรือสามารถติดตั้งบนเซิร์ฟเวอร์">
             {copied ? <Check size={14} /> : <ClipboardCopy size={14} />}
-            {copied ? "คัดลอกแล้ว" : `รายชื่อมอดฝั่ง Server (${serverMods.length})`}
+            {copied ? "คัดลอกแล้ว" : `รายชื่อมอดฝั่งเซิร์ฟเวอร์ (${serverMods.length})`}
           </Button>
         )}
       </div>
@@ -409,7 +409,7 @@ function InstalledList({
       )}
 
       {shown.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted">ไม่มีรายการที่ตรงกับตัวกรอง</p>
+        <p className="py-8 text-center text-sm text-muted">ไม่พบรายการที่ตรงกับตัวกรอง</p>
       ) : (
         <div className="glass divide-y divide-white/5 rounded-2xl">
           {shown.map((m) => {
@@ -447,7 +447,7 @@ function InstalledList({
                   role="switch"
                   aria-checked={m.enabled}
                   aria-label={m.enabled ? "ปิด" : "เปิด"}
-                  title={m.managed ? "จัดการผ่าน modpack" : m.enabled ? "ปิดใช้งาน" : "เปิดใช้งาน"}
+                  title={m.managed ? "จัดการโดย Modpack" : m.enabled ? "ปิดใช้งาน" : "เปิดใช้งาน"}
                   disabled={disabled}
                   onClick={() => onToggle(m)}
                   className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -467,12 +467,12 @@ function InstalledList({
                       onRemove(m);
                     }}
                   >
-                    ยืนยันลบ
+                    ยืนยันการลบ
                   </Button>
                 ) : (
                   <button
                     aria-label="ลบ"
-                    title={m.managed ? "จัดการผ่าน modpack" : "ลบ"}
+                    title={m.managed ? "จัดการโดย Modpack" : "ลบ"}
                     disabled={disabled}
                     onClick={() => setConfirm(m.file)}
                     onBlur={() => setTimeout(() => setConfirm((c) => (c === m.file ? null : c)), 150)}
@@ -552,14 +552,14 @@ function Browse({
   }
 
   const placeholder = useMemo(
-    () => ({ mod: "เช่น sodium, journeymap", resourcepack: "เช่น faithful", shader: "เช่น complementary" })[kind],
+    () => ({ mod: "เช่น Sodium, JourneyMap", resourcepack: "เช่น Faithful", shader: "เช่น Complementary" })[kind],
     [kind],
   );
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex gap-2">
-        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10 focus-within:ring-accent/60">
+      <div className="flex flex-wrap gap-2">
+        <label className="flex min-w-48 flex-1 items-center gap-2 rounded-xl bg-white/5 px-3 py-2 ring-1 ring-white/10 focus-within:ring-accent/60">
           <Search size={15} className="shrink-0 text-muted" />
           <input
             autoFocus
@@ -575,9 +575,9 @@ function Browse({
           <select
             value={side}
             onChange={(e) => setSide(e.target.value as SideFilter)}
-            className={`${selectClass} w-44 shrink-0`}
+            className={`${selectClass} w-36 shrink-0 lg:w-44`}
             aria-label="ฝั่ง Client/Server"
-            title="กรองตามฝั่งที่มอดต้องลง"
+            title="กรองตามฝั่งที่ต้องติดตั้งมอด"
           >
             {sideFilters.map((s) => (
               <option key={s.id} value={s.id} className="bg-[#14172a]">
@@ -589,7 +589,7 @@ function Browse({
         <select
           value={sort}
           onChange={(e) => setSort(e.target.value)}
-          className={`${selectClass} w-44 shrink-0`}
+          className={`${selectClass} w-36 shrink-0 lg:w-44`}
           aria-label="เรียงตาม"
         >
           {sorts.map((s) => (
@@ -600,7 +600,7 @@ function Browse({
         </select>
       </div>
       {kind === "shader" && (
-        <p className="text-xs text-muted">Shaders ต้องมีมอด Iris (Fabric/Quilt) หรือ OptiFine ติดตั้งอยู่ด้วย</p>
+        <p className="text-xs text-muted">การใช้งาน Shaders จำเป็นต้องติดตั้งมอด Iris (Fabric/Quilt) หรือ OptiFine</p>
       )}
       {error && <p className="text-sm text-red-300">{error}</p>}
 
@@ -652,7 +652,7 @@ function Browse({
                           onClick={() => onInstall(h)}
                         >
                           {working ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-                          {working ? "กำลังติดตั้ง" : "ติดตั้ง"}
+                          {working ? "กำลังติดตั้ง..." : "ติดตั้ง"}
                         </Button>
                       )}
                     </div>
@@ -665,7 +665,7 @@ function Browse({
       )}
       {hits.length > 0 && hits.length < total && (
         <Button className="self-center" onClick={more} disabled={loading}>
-          โหลดเพิ่ม ({hits.length}/{compact(total)})
+          แสดงเพิ่มเติม ({hits.length}/{compact(total)})
         </Button>
       )}
     </div>

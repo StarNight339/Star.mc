@@ -58,7 +58,7 @@ export function Servers() {
   }
 
   return (
-    <div className="glass flex w-80 flex-col gap-2 rounded-3xl p-4">
+    <div className="glass flex w-80 max-w-full flex-col gap-2 rounded-3xl p-4 2xl:w-96">
       <div className="flex items-center gap-2 px-1">
         <Server size={15} className="text-accent-2" />
         <span className="text-sm font-semibold">เซิร์ฟเวอร์</span>
@@ -74,7 +74,7 @@ export function Servers() {
           onClick={() => setAdding(true)}
           className="rounded-xl border border-dashed border-white/15 px-3 py-4 text-sm text-muted hover:bg-white/5"
         >
-          เพิ่มเซิร์ฟเวอร์ที่เล่นบ่อย ดูคนออนไลน์และกดเข้าได้ทันที
+          เพิ่มเซิร์ฟเวอร์ที่คุณชื่นชอบ เพื่อดูจำนวนผู้เล่นออนไลน์และเข้าร่วมได้ในคลิกเดียว
         </button>
       ) : (
         <div className="flex max-h-72 flex-col gap-1.5 overflow-y-auto">
@@ -140,7 +140,7 @@ export function Servers() {
                     <button
                       onClick={() => join(s)}
                       disabled={busy || (!inst && !current)}
-                      title={`เข้าเซิร์ฟเวอร์ด้วย ${(inst ?? current)?.name ?? "instance"}`}
+                      title={`เข้าร่วมเซิร์ฟเวอร์ด้วย ${(inst ?? current)?.name ?? "instance"}`}
                       className="grid size-8 place-items-center rounded-lg bg-accent/80 text-white hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <LogIn size={15} />
@@ -148,7 +148,7 @@ export function Servers() {
                     <button
                       onClick={() => remove(s.address)}
                       aria-label="ลบเซิร์ฟเวอร์"
-                      title="ลบ"
+                      title="ลบเซิร์ฟเวอร์"
                       className="grid size-6 place-items-center rounded-md text-muted opacity-0 hover:text-red-300 focus:opacity-100 group-hover:opacity-100"
                     >
                       <Trash2 size={12} />
@@ -189,7 +189,7 @@ function AddServerModal({ open, onClose }: { open: boolean; onClose: () => void 
     setResult(undefined);
     try {
       const s = await api.pingServer(address);
-      setResult({ ok: true, text: `ออนไลน์ · ${s.version} · ${s.online}/${s.max} คน` });
+      setResult({ ok: true, text: `ออนไลน์ · ${s.version} · ${s.online}/${s.max} ผู้เล่น` });
     } catch (e) {
       setResult({ ok: false, text: String(e) });
     } finally {
@@ -202,7 +202,7 @@ function AddServerModal({ open, onClose }: { open: boolean; onClose: () => void 
     if (!settings) return;
     const addr = address.trim();
     if (settings.servers.some((s) => s.address.toLowerCase() === addr.toLowerCase())) {
-      return setError("มีเซิร์ฟเวอร์นี้อยู่แล้ว");
+      return setError("เซิร์ฟเวอร์นี้มีอยู่ในรายการแล้ว");
     }
     try {
       await saveSettings({
@@ -218,7 +218,7 @@ function AddServerModal({ open, onClose }: { open: boolean; onClose: () => void 
   return (
     <Modal open={open} onClose={onClose} title="เพิ่มเซิร์ฟเวอร์">
       <form onSubmit={submit} className="flex flex-col gap-4">
-        <Field label="ที่อยู่เซิร์ฟเวอร์" hint="เช่น play.example.com หรือ 1.2.3.4:25565">
+        <Field label="ที่อยู่เซิร์ฟเวอร์" hint="ตัวอย่าง: play.example.com หรือ 1.2.3.4:25565">
           <div className="flex gap-2">
             <input
               autoFocus
@@ -245,10 +245,10 @@ function AddServerModal({ open, onClose }: { open: boolean; onClose: () => void 
             className={inputClass}
           />
         </Field>
-        <Field label="เข้าด้วย instance" hint="เซิร์ฟเวอร์ที่ต้องใช้มอดชุดเฉพาะ ให้เลือก instance นั้นไว้">
+        <Field label="Instance ที่ใช้เข้าร่วม" hint="หากเซิร์ฟเวอร์ต้องใช้มอดเฉพาะ โปรดเลือก Instance ที่ติดตั้งมอดชุดนั้นไว้">
           <select value={instanceId} onChange={(e) => setInstanceId(e.target.value)} className={`${inputClass} cursor-pointer`}>
             <option value="" className="bg-[#14172a]">
-              instance ที่เลือกอยู่ตอนกดเข้า
+              ใช้ Instance ที่เลือกไว้ขณะเข้าร่วม
             </option>
             {instances.map((i) => (
               <option key={i.id} value={i.id} className="bg-[#14172a]">

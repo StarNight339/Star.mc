@@ -12,6 +12,7 @@ import { progressRatio, progressText, useGame } from "../store/game";
 import { selectedInstance, useData } from "../store/instances";
 import { useUi } from "../store/ui";
 import { Button, InstanceIcon, timeAgo } from "../components/ui";
+import { homeTexts } from "../lib/appearance";
 
 export function Home() {
   const { username, setUsername, offline, setOffline, phase, progress, message, logs, play } = useGame();
@@ -24,6 +25,7 @@ export function Home() {
 
   const settings = useData((s) => s.settings);
   const bg = useBackgroundUrl();
+  const texts = homeTexts(settings?.appearance);
 
   const far = useParallax(8);
   const mid = useParallax(20);
@@ -51,18 +53,19 @@ export function Home() {
       <BackgroundMenu />
 
       {/* เนื้อหาที่กดได้ต้องอยู่นิ่ง: parallax ใช้เฉพาะพื้นหลัง */}
-      <div className="relative flex h-full flex-col justify-end p-10">
+      <div className="relative h-full overflow-y-auto">
+      <div className="flex min-h-full flex-col justify-end p-6 lg:p-10 2xl:p-14">
         <motion.div
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ type: "spring", stiffness: 160, damping: 20 }}
         >
-          <p className="text-sm font-medium uppercase tracking-[0.25em] text-accent-2">ยินดีต้อนรับ</p>
-          <h1 className="mt-2 bg-gradient-to-br from-white to-white/60 bg-clip-text text-6xl font-extrabold text-transparent">
-            Star.mc
+          <p className="text-sm font-medium uppercase tracking-[0.25em] text-accent-2">{texts.greeting}</p>
+          <h1 className="mt-2 bg-gradient-to-br from-white to-white/60 bg-clip-text text-5xl font-extrabold break-words text-transparent lg:text-6xl 2xl:text-7xl">
+            {texts.title}
           </h1>
           <p className="mt-3 max-w-md text-muted">
-            เปิด Minecraft ได้เร็ว เบา และรองรับมอด เลือก instance แล้วกดเล่นได้เลย
+            {texts.tagline}
           </p>
         </motion.div>
 
@@ -70,19 +73,19 @@ export function Home() {
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ type: "spring", stiffness: 140, damping: 18, delay: 0.08 }}
-          className="mt-8 flex flex-wrap items-end gap-6"
+          className="mt-6 flex flex-wrap items-end gap-4 lg:mt-8 lg:gap-6"
         >
           <div className="min-w-0 flex-1">
-          <div className="glass inline-flex items-start gap-4 rounded-3xl p-4 pr-5">
+          <div className="glass inline-flex max-w-full flex-wrap items-start gap-4 rounded-3xl p-4 pr-5">
             {current ? (
               <PlayButton
                 onClick={() => play(current.id)}
                 disabled={phase === "running"}
                 progress={phase === "installing" ? progressRatio(progress) : undefined}
-                label={phase === "running" ? "กำลังเล่น" : "เล่น"}
+                label={phase === "running" ? "กำลังเล่น" : texts.playLabel}
                 status={
                   phase === "installing"
-                    ? (progressText(progress) ?? "กำลังเตรียม...")
+                    ? (progressText(progress) ?? "กำลังเตรียมความพร้อม...")
                     : phase === "error"
                       ? message
                       : undefined
@@ -91,9 +94,9 @@ export function Home() {
             ) : (
               <div className="flex min-w-64 flex-col gap-2">
                 <Button variant="primary" className="py-4 text-lg" onClick={() => setPage("instances")}>
-                  <Plus size={20} /> สร้าง instance แรก
+                  <Plus size={20} /> สร้าง Instance แรกของคุณ
                 </Button>
-                <p className="text-xs text-muted">ยังไม่มี instance สร้างก่อนแล้วค่อยกดเล่น</p>
+                <p className="text-xs text-muted">ยังไม่มี Instance กรุณาสร้าง Instance ก่อนเริ่มเล่น</p>
               </div>
             )}
             <div className="flex flex-col gap-2">
@@ -105,7 +108,7 @@ export function Home() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     maxLength={16}
-                    placeholder="ชื่อผู้เล่น (ออฟไลน์)"
+                    placeholder="ชื่อผู้เล่น (โหมดออฟไลน์)"
                     className="w-40 bg-transparent text-sm outline-none placeholder:text-muted"
                   />
                 </label>
@@ -119,7 +122,7 @@ export function Home() {
                 </button>
               ) : (
                 <Button onClick={() => openAccounts(true)}>
-                  <LogIn size={15} /> ล็อกอิน Microsoft
+                  <LogIn size={15} /> เข้าสู่ระบบด้วย Microsoft
                 </Button>
               )}
               {offlineAllowed && (
@@ -129,7 +132,7 @@ export function Home() {
                   className="flex items-center gap-1.5 self-start px-1 text-xs text-muted hover:text-white disabled:opacity-50"
                 >
                   {playOffline ? <Wifi size={13} /> : <WifiOff size={13} />}
-                  {playOffline ? "ใช้บัญชี Microsoft" : "เล่นออฟไลน์"}
+                  {playOffline ? "สลับไปใช้บัญชี Microsoft" : "เล่นในโหมดออฟไลน์"}
                 </button>
               )}
             </div>
@@ -146,13 +149,14 @@ export function Home() {
                 onClick={() => setPage("console")}
                 className="mt-2 flex items-center gap-1 text-xs text-accent-2 hover:underline"
               >
-                <Terminal size={13} /> เปิด Console ดู log ทั้งหมด
+                <Terminal size={13} /> เปิด Console เพื่อดูบันทึกทั้งหมด
               </button>
             </div>
           )}
           </div>
           <Servers />
         </motion.div>
+      </div>
       </div>
     </div>
   );
@@ -178,8 +182,8 @@ function BackgroundMenu() {
     <div ref={ref} className="absolute right-4 top-4 z-30">
       <button
         onClick={() => setOpen((o) => !o)}
-        aria-label="ตั้งค่าพื้นหลัง"
-        title="ตั้งค่าพื้นหลัง"
+        aria-label="ตั้งค่าภาพพื้นหลัง"
+        title="ตั้งค่าภาพพื้นหลัง"
         className={`grid size-9 place-items-center rounded-xl ring-1 ring-white/10 backdrop-blur-md transition-colors ${
           open ? "bg-white/20 text-white" : "bg-black/20 text-muted hover:bg-white/10 hover:text-white"
         }`}
@@ -195,7 +199,7 @@ function BackgroundMenu() {
             transition={{ type: "spring", stiffness: 500, damping: 34 }}
             className="glass-strong absolute right-0 top-full mt-2 w-80 rounded-2xl p-4"
           >
-            <h3 className="mb-3 text-sm font-semibold">พื้นหลังหน้าแรก</h3>
+            <h3 className="mb-3 text-sm font-semibold">ภาพพื้นหลังหน้าหลัก</h3>
             <BackgroundControls />
           </motion.div>
         )}
@@ -230,7 +234,7 @@ function InstancePicker() {
           <div className="text-xs text-muted">
             {current ? `${loaderNames[current.loader] ?? current.loader} ${current.version}` : "Instance"}
           </div>
-          <div className="max-w-40 truncate font-semibold">{current?.name ?? "ยังไม่มี"}</div>
+          <div className="max-w-40 truncate font-semibold">{current?.name ?? "ยังไม่มี Instance"}</div>
         </div>
         <motion.span animate={{ rotate: open ? 180 : 0 }} className="ml-auto pl-2 text-muted">
           <ChevronDown size={16} />

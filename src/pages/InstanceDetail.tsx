@@ -41,7 +41,7 @@ export function InstanceDetail({ inst, onBack }: { inst: Instance; onBack: () =>
   ];
 
   return (
-    <div className="flex flex-col gap-5 p-8">
+    <div className="flex flex-col gap-5 p-5 lg:p-8">
       <div className="flex items-center gap-4">
         <IconButton label="กลับ" onClick={onBack}>
           <ArrowLeft size={18} />
@@ -58,7 +58,7 @@ export function InstanceDetail({ inst, onBack }: { inst: Instance; onBack: () =>
         <IconButton label="เปิดโฟลเดอร์" onClick={() => api.openInstanceFolder(inst.id)}>
           <FolderOpen size={17} />
         </IconButton>
-        <IconButton label="ลบ instance" danger onClick={() => setDeleting(true)}>
+        <IconButton label="ลบ Instance" danger onClick={() => setDeleting(true)}>
           <Trash2 size={17} />
         </IconButton>
         <Button
@@ -138,7 +138,7 @@ function IconPicker({ inst }: { inst: Instance }) {
     <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button
         onClick={() => run(() => pickInstanceIcon(inst.id))}
-        title="เปลี่ยนรูป (PNG, APNG, JPG, WEBP, GIF)"
+        title="เปลี่ยนไอคอน (PNG, APNG, JPG, WEBP, GIF)"
         className="relative block rounded-2xl"
       >
         <InstanceIcon inst={inst} size={64} />
@@ -158,8 +158,8 @@ function IconPicker({ inst }: { inst: Instance }) {
       {inst.icon && hover && (
         <button
           onClick={() => run(() => clearInstanceIcon(inst.id))}
-          title="ลบรูป"
-          aria-label="ลบรูป"
+          title="ลบไอคอน"
+          aria-label="ลบไอคอน"
           className="absolute -right-1.5 -top-1.5 grid size-6 place-items-center rounded-full bg-surface text-muted ring-1 ring-white/15 hover:bg-red-500/40 hover:text-white"
         >
           <ImageOff size={12} />
@@ -176,7 +176,7 @@ function IconPicker({ inst }: { inst: Instance }) {
 
 function Overview({ inst, active, onTab }: { inst: Instance; active: boolean; onTab: (t: Tab) => void }) {
   const folders: { sub: string; label: string; icon: typeof Globe }[] = [
-    { sub: "saves", label: "เซฟ world", icon: Globe },
+    { sub: "saves", label: "โลกที่บันทึกไว้", icon: Globe },
     { sub: "screenshots", label: "ภาพหน้าจอ", icon: Camera },
     { sub: "logs", label: "Logs", icon: ScrollText },
     { sub: "crash-reports", label: "Crash reports", icon: FileWarning },
@@ -191,8 +191,8 @@ function Overview({ inst, active, onTab }: { inst: Instance; active: boolean; on
         <Row label="Mod loader" value={`${loaderNames[inst.loader] ?? inst.loader}${inst.loaderVersion ? ` ${inst.loaderVersion}` : ""}`} />
         <Row label="สร้างเมื่อ" value={inst.created ? fmt(inst.created) : "-"} />
         <Row label="เล่นล่าสุด" value={inst.lastPlayed ? fmt(inst.lastPlayed) : "ยังไม่เคยเล่น"} />
-        <Row label="RAM" value={inst.ramMb ? `${(inst.ramMb / 1024).toFixed(1)} GB` : "ตามตั้งค่าหลัก"} />
-        {active && <span className="text-xs text-accent-2">เป็น instance ที่เลือกอยู่ในหน้าแรก</span>}
+        <Row label="RAM" value={inst.ramMb ? `${(inst.ramMb / 1024).toFixed(1)} GB` : "ตามการตั้งค่าหลัก"} />
+        {active && <span className="text-xs text-accent-2">Instance นี้ถูกเลือกไว้ในหน้าหลัก</span>}
       </section>
 
       <section className="glass flex flex-col gap-3 rounded-2xl p-5">
@@ -214,11 +214,11 @@ function Overview({ inst, active, onTab }: { inst: Instance; active: boolean; on
               )}
             </span>
             <Button className="self-start py-1.5" onClick={() => onTab("settings")}>
-              <Settings2 size={14} /> จัดการ modpack
+              <Settings2 size={14} /> จัดการ Modpack
             </Button>
           </>
         ) : (
-          <p className="text-sm text-muted">ไม่ได้สร้างจาก modpack — ลงมอดเองได้ที่แท็บมอด</p>
+          <p className="text-sm text-muted">Instance นี้ไม่ได้สร้างจาก Modpack — สามารถติดตั้งมอดได้ที่แท็บมอด</p>
         )}
         <div className="mt-auto flex flex-wrap gap-2 pt-2">
           {kinds.map((k) => (

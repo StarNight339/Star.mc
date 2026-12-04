@@ -25,6 +25,73 @@ pub struct Settings {
     pub background_dim: u8,
     /// เบลอพื้นหลัง 0–20 (px)
     pub background_blur: u8,
+    /// ปรับแต่งรูปลักษณ์: ข้อความหน้าหลัก ฟอนต์ และสีปุ่ม
+    pub appearance: Appearance,
+}
+
+/// ค่า None = ใช้ค่าเริ่มต้นของ launcher
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Appearance {
+    /// ชื่อฟอนต์ที่ติดตั้งในเครื่อง
+    pub font: Option<String>,
+    /// ขนาดตัวอักษร 80–130 (%)
+    pub font_scale: u16,
+    /// สีหลักของปุ่ม/ไฮไลต์ (#rrggbb)
+    pub accent: Option<String>,
+    /// สีรอง ใช้ไล่สีคู่กับสีหลัก (#rrggbb)
+    pub accent2: Option<String>,
+    pub greeting: Option<String>,
+    pub title: Option<String>,
+    pub tagline: Option<String>,
+    pub play_label: Option<String>,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            font: None,
+            font_scale: 100,
+            accent: None,
+            accent2: None,
+            greeting: None,
+            title: None,
+            tagline: None,
+            play_label: None,
+        }
+    }
+}
+
+impl Appearance {
+    /// ตัดช่องว่าง ค่าว่าง → None, จำกัดความยาว และตรวจรูปแบบสี
+    pub fn sanitize(&mut self) {
+        fn text(v: &mut Option<String>, max: usize) {
+            *v = v
+                .take()
+                .map(|t| t.trim().chars().take(max).collect::<String>())
+                .filter(|t| !t.is_empty());
+        }
+        fn color(v: &mut Option<String>) {
+            let ok = v.as_deref().is_some_and(|c| {
+                c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
+            });
+            if !ok {
+                *v = None;
+            }
+        }
+        text(&mut self.font, 64);
+        if let Some(f) = &mut self.font {
+            f.retain(|c| !matches!(c, '"' | '\\' | ';' | '{' | '}'));
+        }
+        text(&mut self.font, 64);
+        self.font_scale = self.font_scale.clamp(80, 130);
+        color(&mut self.accent);
+        color(&mut self.accent2);
+        text(&mut self.greeting, 40);
+        text(&mut self.title, 40);
+        text(&mut self.tagline, 200);
+        text(&mut self.play_label, 16);
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -52,6 +119,7 @@ impl Default for Settings {
             background: None,
             background_dim: 40,
             background_blur: 0,
+            appearance: Appearance::default(),
         }
     }
 }

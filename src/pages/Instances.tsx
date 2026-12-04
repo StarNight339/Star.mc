@@ -37,18 +37,18 @@ export function Instances() {
   if (opened) return <InstanceDetail key={opened.id} inst={opened} onBack={() => setOpenInstance(null)} />;
 
   return (
-    <div className="p-8">
-      <div className="mb-6 flex items-center justify-between">
+    <div className="p-5 lg:p-8">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Instances</h1>
-          <p className="text-sm text-muted">แต่ละชุดมีเซฟ มอด และการตั้งค่าแยกกัน</p>
+          <p className="text-sm text-muted">แต่ละ Instance มีโลก มอด และการตั้งค่าเป็นของตนเองแยกจากกัน</p>
         </div>
         <div className="flex gap-2">
           <Button onClick={() => setImporting(true)}>
             <PackageOpen size={16} /> Import modpack
           </Button>
           <Button variant="primary" onClick={() => setCreating(true)}>
-            <Plus size={16} /> สร้าง instance
+            <Plus size={16} /> สร้าง Instance
           </Button>
         </div>
       </div>
@@ -56,9 +56,9 @@ export function Instances() {
       {instances.length === 0 ? (
         <div className="glass grid place-items-center gap-3 rounded-2xl p-12 text-center">
           <Boxes size={40} className="text-muted" />
-          <p className="text-muted">ยังไม่มี instance สร้างชุดแรกเพื่อเริ่มเล่นได้เลย</p>
+          <p className="text-muted">ยังไม่มี Instance กรุณาสร้าง Instance แรกเพื่อเริ่มเล่น</p>
           <Button variant="primary" onClick={() => setCreating(true)}>
-            <Plus size={16} /> สร้าง instance
+            <Plus size={16} /> สร้าง Instance
           </Button>
         </div>
       ) : (
@@ -78,7 +78,7 @@ export function Instances() {
                     select(inst.id);
                     setOpenInstance(inst.id);
                   }}
-                  title="เปิดจัดการ instance"
+                  title="จัดการ Instance"
                   className={`glass group cursor-pointer rounded-2xl p-4 transition-shadow hover:bg-white/[0.07] ${
                     active ? "ring-2 ring-accent/70 shadow-[0_0_30px_-8px] shadow-accent/60" : ""
                   }`}
@@ -178,7 +178,7 @@ function CreateModal({ open, onClose }: { open: boolean; onClose: () => void }) 
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="สร้าง instance ใหม่">
+    <Modal open={open} onClose={onClose} title="สร้าง Instance ใหม่">
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Field label="ชื่อ">
           <input
@@ -193,7 +193,7 @@ function CreateModal({ open, onClose }: { open: boolean; onClose: () => void }) 
         <Field label="เวอร์ชัน Minecraft">
           <VersionSelect value={version} onChange={setVersion} />
         </Field>
-        <Field label="Mod loader" hint="Fabric/Quilt เบาและอัปเดตไว · Forge/NeoForge มีมอดใหญ่ ๆ เยอะ">
+        <Field label="Mod loader" hint="Fabric/Quilt มีน้ำหนักเบาและอัปเดตรวดเร็ว · Forge/NeoForge รองรับมอดขนาดใหญ่จำนวนมาก">
           <LoaderSelect
             mc={version}
             loader={loader}
@@ -293,7 +293,7 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
     <Modal open={open} onClose={busy ? () => {} : onClose} title="Import modpack">
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted">
-          รองรับไฟล์ <b className="text-white">.mrpack</b> (Modrinth) — export ได้จาก Modrinth App, packwiz หรือดาวน์โหลดจาก
+          รองรับไฟล์ <b className="text-white">.mrpack</b> (Modrinth) — สามารถส่งออกจาก Modrinth App, packwiz หรือดาวน์โหลดได้จาก
           modrinth.com
         </p>
         <div className="flex gap-1 rounded-xl bg-white/5 p-1 ring-1 ring-white/10">
@@ -312,7 +312,7 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
           </div>
         ) : (
           <>
-            <Field label="ลิงก์ไฟล์ .mrpack" hint="GitHub: ใช้ลิงก์ .../releases/latest/download/<ชื่อไฟล์>.mrpack จะได้เวอร์ชันล่าสุดเสมอ">
+            <Field label="ลิงก์ไฟล์ .mrpack" hint="GitHub: ใช้ลิงก์ .../releases/latest/download/<ชื่อไฟล์>.mrpack เพื่อรับเวอร์ชันล่าสุดเสมอ">
               <input
                 autoFocus
                 value={url}
@@ -322,11 +322,11 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
                 className={`${inputClass} font-mono text-xs`}
               />
             </Field>
-            <Toggle label="อัปเดตอัตโนมัติจากลิงก์นี้ก่อนเล่นทุกครั้ง" checked={sync} onChange={setSync} />
+            <Toggle label="อัปเดตอัตโนมัติจากลิงก์นี้ก่อนเริ่มเล่นทุกครั้ง" checked={sync} onChange={setSync} />
           </>
         )}
 
-        {busy && <p className="text-sm text-accent-2">{progressText(progress) ?? "กำลังโหลด modpack..."}</p>}
+        {busy && <p className="text-sm text-accent-2">{progressText(progress) ?? "กำลังโหลด Modpack..."}</p>}
         {error && <p className="text-sm text-red-300">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose} disabled={busy}>
@@ -337,7 +337,7 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
             onClick={submit}
             disabled={busy || !source || (mode === "url" && !validUrl)}
           >
-            <PackageOpen size={15} /> {busy ? "กำลัง import..." : "Import"}
+            <PackageOpen size={15} /> {busy ? "กำลังนำเข้า..." : "Import"}
           </Button>
         </div>
       </div>
@@ -384,7 +384,7 @@ function PackSection({ draft, patch }: { draft: Instance; patch: (p: Partial<Ins
       {savedUrl ? (
         <>
           <Toggle
-            label="อัปเดตอัตโนมัติก่อนเล่น"
+            label="อัปเดตอัตโนมัติก่อนเริ่มเล่น"
             checked={pack.url !== null}
             onChange={(on) => patch({ pack: { ...pack, url: on ? savedUrl : null } })}
           />
@@ -393,13 +393,13 @@ function PackSection({ draft, patch }: { draft: Instance; patch: (p: Partial<Ins
           </span>
           <div className="flex items-center gap-3">
             <Button className="py-1.5" onClick={check} disabled={checking || phase === "running" || phase === "installing"}>
-              <RefreshCw size={14} className={checking ? "animate-spin" : ""} /> ตรวจอัปเดตตอนนี้
+              <RefreshCw size={14} className={checking ? "animate-spin" : ""} /> ตรวจสอบอัปเดตทันที
             </Button>
-            <span className="text-xs text-muted">{checking ? (progressText(progress) ?? "กำลังตรวจ...") : result}</span>
+            <span className="text-xs text-muted">{checking ? (progressText(progress) ?? "กำลังตรวจสอบ...") : result}</span>
           </div>
         </>
       ) : (
-        <span className="text-xs text-muted">ติดตั้งจากไฟล์ ไม่มีการอัปเดตอัตโนมัติ</span>
+        <span className="text-xs text-muted">ติดตั้งจากไฟล์ จึงไม่มีการอัปเดตอัตโนมัติ</span>
       )}
     </div>
   );
@@ -462,12 +462,12 @@ export function InstanceSettingsForm({
           <PackSection draft={draft} patch={patch} />
           {draft.pack?.url ? (
             <p className="text-xs text-muted">
-              เวอร์ชันเกมและ mod loader ({loaderNames[draft.loader]} {draft.version}
-              {draft.loaderVersion && ` · ${draft.loaderVersion}`}) กำหนดโดย modpack — ปิดอัปเดตอัตโนมัติก่อนถ้าจะเปลี่ยนเอง
+              เวอร์ชันเกมและ Mod loader ({loaderNames[draft.loader]} {draft.version}
+              {draft.loaderVersion && ` · ${draft.loaderVersion}`}) กำหนดโดย Modpack — หากต้องการเปลี่ยนเอง กรุณาปิดการอัปเดตอัตโนมัติก่อน
             </p>
           ) : (
             <>
-              <Field label="เวอร์ชัน Minecraft" hint="เปลี่ยนเป็นเวอร์ชันเก่ากว่าเดิมอาจทำให้ world เสียหาย สำรองเซฟก่อน">
+              <Field label="เวอร์ชัน Minecraft" hint="การเปลี่ยนเป็นเวอร์ชันที่เก่ากว่าเดิมอาจทำให้โลกเสียหาย กรุณาสำรองข้อมูลก่อน">
                 <VersionSelect value={draft.version} onChange={(version) => patch({ version })} />
               </Field>
               <Field label="Mod loader">
@@ -483,7 +483,7 @@ export function InstanceSettingsForm({
 
           <div className="flex flex-col gap-2">
             <Toggle
-              label="กำหนด RAM เฉพาะ instance นี้"
+              label="กำหนด RAM เฉพาะ Instance นี้"
               checked={draft.ramMb !== null}
               onChange={(on) => patch({ ramMb: on ? (settings?.ramMb ?? 4096) : null })}
             />
@@ -491,7 +491,7 @@ export function InstanceSettingsForm({
               <RamSlider value={draft.ramMb} onChange={(ramMb) => patch({ ramMb })} />
             ) : (
               <span className="text-xs text-muted">
-                ใช้ค่าจากตั้งค่าหลัก ({((settings?.ramMb ?? 4096) / 1024).toFixed(1)} GB)
+                ใช้ค่าจากการตั้งค่าหลัก ({((settings?.ramMb ?? 4096) / 1024).toFixed(1)} GB)
               </span>
             )}
           </div>
@@ -500,11 +500,11 @@ export function InstanceSettingsForm({
             <JavaSelect
               value={draft.javaPath}
               onChange={(javaPath) => patch({ javaPath })}
-              autoLabel="ใช้ค่าจากตั้งค่าหลัก"
+              autoLabel="ใช้ค่าจากการตั้งค่าหลัก"
             />
           </Field>
 
-          <Field label="ความละเอียดหน้าจอเกม" hint="เว้นว่าง = ใช้ค่าจากตั้งค่าหลัก">
+          <Field label="ความละเอียดหน้าจอเกม" hint="เว้นว่างไว้เพื่อใช้ค่าจากการตั้งค่าหลัก">
             <ResolutionInput
               width={draft.width}
               height={draft.height}
@@ -512,7 +512,7 @@ export function InstanceSettingsForm({
             />
           </Field>
 
-          <Field label="JVM arguments เพิ่มเติม" hint="ต่อท้ายจากค่าในตั้งค่าหลัก เช่น -XX:+UseZGC">
+          <Field label="JVM arguments เพิ่มเติม" hint="เพิ่มต่อท้ายค่าจากการตั้งค่าหลัก เช่น -XX:+UseZGC">
             <input
               value={draft.jvmArgs}
               onChange={(e) => patch({ jvmArgs: e.target.value })}
@@ -561,13 +561,13 @@ export function DeleteModal({ instance, onClose }: { instance: Instance | null; 
   }
 
   return (
-    <Modal open={!!instance} onClose={onClose} title="ลบ instance">
+    <Modal open={!!instance} onClose={onClose} title="ลบ Instance">
       <div className="flex flex-col gap-4">
         <p className="text-sm">
-          จะลบ <b>{instance?.name}</b> พร้อม <b className="text-red-300">เซฟ world มอด และไฟล์ทั้งหมด</b> ในโฟลเดอร์นี้
-          ถาวร กู้คืนไม่ได้
+          ระบบจะลบ <b>{instance?.name}</b> รวมถึง <b className="text-red-300">โลกที่บันทึกไว้ มอด และไฟล์ทั้งหมด</b> ในโฟลเดอร์นี้
+          อย่างถาวร และไม่สามารถกู้คืนได้
         </p>
-        <Field label={`พิมพ์ "${instance?.name}" เพื่อยืนยัน`}>
+        <Field label={`พิมพ์ "${instance?.name}" เพื่อยืนยันการลบ`}>
           <input value={confirm} onChange={(e) => setConfirm(e.target.value)} className={inputClass} />
         </Field>
         {error && <p className="text-sm text-red-300">{error}</p>}

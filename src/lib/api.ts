@@ -73,6 +73,21 @@ export interface Settings {
   backgroundDim: number;
   /** 0–20 px */
   backgroundBlur: number;
+  appearance: Appearance;
+}
+
+/** ปรับแต่งรูปลักษณ์ (null = ค่าเริ่มต้น) */
+export interface Appearance {
+  font: string | null;
+  /** 80–130 % */
+  fontScale: number;
+  /** #rrggbb */
+  accent: string | null;
+  accent2: string | null;
+  greeting: string | null;
+  title: string | null;
+  tagline: string | null;
+  playLabel: string | null;
 }
 
 export interface SavedServer {
@@ -115,12 +130,12 @@ export type Side = "required" | "optional" | "unsupported" | "unknown";
 export type SideFilter = "all" | "client" | "server" | "client_only" | "server_only" | "both";
 
 export const sideFilters: { id: SideFilter; label: string }[] = [
-  { id: "all", label: "ทุกฝั่ง" },
+  { id: "all", label: "ทั้งหมด" },
   { id: "client", label: "ใช้ได้ฝั่ง Client" },
   { id: "server", label: "ใช้ได้ฝั่ง Server" },
   { id: "client_only", label: "Client เท่านั้น" },
   { id: "server_only", label: "Server เท่านั้น" },
-  { id: "both", label: "ต้องลงทั้งสองฝั่ง" },
+  { id: "both", label: "ต้องติดตั้งทั้งสองฝั่ง" },
 ];
 
 /** ใช้กรองรายการที่ติดตั้งแล้วแบบเดียวกับ facet ของ Modrinth */
@@ -280,13 +295,13 @@ export const events = {
 
 export const stageLabel: Record<Stage, string> = {
   meta: "กำลังโหลดข้อมูลเวอร์ชัน",
-  libraries: "กำลังดาวน์โหลด libraries",
-  assets: "กำลังดาวน์โหลด assets",
-  java: "กำลังเตรียม Java",
-  loader: "กำลังติดตั้ง mod loader (ครั้งแรกอาจใช้เวลา 1–2 นาที)",
-  modpack: "กำลังติดตั้งไฟล์ modpack",
+  libraries: "กำลังดาวน์โหลดไลบรารี",
+  assets: "กำลังดาวน์โหลดทรัพยากรของเกม",
+  java: "กำลังเตรียมความพร้อมของ Java",
+  loader: "กำลังติดตั้ง Mod loader (ครั้งแรกอาจใช้เวลา 1–2 นาที)",
+  modpack: "กำลังติดตั้งไฟล์ Modpack",
   mods: "กำลังดาวน์โหลด",
-  done: "ติดตั้งเสร็จแล้ว",
+  done: "ติดตั้งเสร็จสมบูรณ์",
   launching: "กำลังเปิดเกม",
   running: "เกมกำลังทำงาน",
 };

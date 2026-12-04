@@ -92,19 +92,19 @@ export function BackgroundControls({ preview = false }: { preview?: boolean }) {
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={() => run(pickBackground)} disabled={busy}>
           {busy ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />}
-          {url ? "เปลี่ยนรูป" : "เลือกรูป"}
+          {url ? "เปลี่ยนภาพ" : "เลือกภาพ"}
         </Button>
         {url && (
           <Button variant="danger" onClick={() => run(clearBackground)} disabled={busy}>
-            <ImageOff size={15} /> ใช้พื้นหลังเดิม
+            <ImageOff size={15} /> คืนค่าพื้นหลังเริ่มต้น
           </Button>
         )}
       </div>
-      <span className="text-xs text-muted">รองรับ PNG, APNG, JPG, WEBP และ GIF (ภาพเคลื่อนไหวได้) ไม่เกิน 50 MB</span>
+      <span className="text-xs text-muted">รองรับไฟล์ PNG, APNG, JPG, WEBP และ GIF (รวมถึงภาพเคลื่อนไหว) ขนาดไม่เกิน 50 MB</span>
       {url && (
         <>
-          <Slider label="ความมืด" value={dim} max={90} unit="%" onChange={(v) => change({ backgroundDim: v })} />
-          <Slider label="ความเบลอ" value={blur} max={20} unit="px" onChange={(v) => change({ backgroundBlur: v })} />
+          <Slider label="ระดับความมืด" value={dim} max={90} unit="%" onChange={(v) => change({ backgroundDim: v })} />
+          <Slider label="ระดับความเบลอ" value={blur} max={20} unit="px" onChange={(v) => change({ backgroundBlur: v })} />
         </>
       )}
       {error && <p className="text-xs text-red-300">{error}</p>}

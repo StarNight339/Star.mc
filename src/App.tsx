@@ -13,11 +13,14 @@ import { useAccounts } from "./store/accounts";
 import { AccountsModal } from "./components/Accounts";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UpdateBanner } from "./components/UpdateBanner";
+import { applyAppearance } from "./lib/appearance";
 
 export default function App() {
   const page = useUi((s) => s.page);
   const loadAll = useData((s) => s.loadAll);
   const refreshAccounts = useAccounts((s) => s.refresh);
+  const appearance = useData((s) => s.settings?.appearance);
+  useEffect(() => applyAppearance(appearance), [appearance]);
   useEffect(() => {
     loadAll().catch(console.error);
     refreshAccounts().catch(console.error);

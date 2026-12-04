@@ -90,7 +90,7 @@ events.onExit((code) =>
   useGame.setState(
     code === 0 || code === null
       ? { phase: "idle", message: undefined }
-      : { phase: "error", message: `เกมปิดตัวผิดปกติ (code ${code}) — ดูรายละเอียดที่หน้า Console` },
+      : { phase: "error", message: `เกมปิดตัวลงอย่างผิดปกติ (รหัส ${code}) — โปรดดูรายละเอียดที่หน้า Console` },
   ),
 );
 

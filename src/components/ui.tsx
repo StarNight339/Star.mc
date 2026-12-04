@@ -103,7 +103,7 @@ export function Modal({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-[100] grid place-items-center bg-black/50 p-6 backdrop-blur-sm"
+          className="fixed inset-0 z-[100] grid place-items-center bg-black/50 p-3 backdrop-blur-sm sm:p-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -194,7 +194,7 @@ export function RamSlider({ value, onChange }: { value: number; onChange: (mb: n
         <span className={`text-2xl font-bold ${heavy ? "text-amber-300" : ""}`}>
           {(v / 1024).toFixed(v % 1024 === 0 ? 0 : 1)} GB
         </span>
-        <span className="text-xs text-muted">RAM เครื่อง {(total / 1024).toFixed(1)} GB</span>
+        <span className="text-xs text-muted">RAM ของเครื่อง {(total / 1024).toFixed(1)} GB</span>
       </div>
       <input
         type="range"
@@ -208,7 +208,7 @@ export function RamSlider({ value, onChange }: { value: number; onChange: (mb: n
       />
       {heavy && (
         <span className="text-xs text-amber-300">
-          ให้ RAM มากเกินไปอาจทำให้ Windows และเกมช้าลง ปกติ 4–8 GB ก็พอ (modpack ใหญ่ 6–10 GB)
+          การจัดสรร RAM มากเกินไปอาจทำให้ Windows และเกมทำงานช้าลง โดยทั่วไป 4–8 GB ก็เพียงพอ (Modpack ขนาดใหญ่ 6–10 GB)
         </span>
       )}
     </div>
@@ -252,7 +252,7 @@ export function VersionSelect({ value, onChange }: { value: string; onChange: (v
                 autoFocus
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="ค้นหา เช่น 1.20"
+                placeholder="ค้นหาเวอร์ชัน เช่น 1.20"
                 className="w-full bg-transparent text-sm outline-none placeholder:text-muted"
               />
             </label>
@@ -274,7 +274,7 @@ export function VersionSelect({ value, onChange }: { value: string; onChange: (v
                   </button>
                 </li>
               ))}
-              {list.length === 0 && <li className="px-3 py-2 text-sm text-muted">ไม่พบเวอร์ชัน</li>}
+              {list.length === 0 && <li className="px-3 py-2 text-sm text-muted">ไม่พบเวอร์ชันที่ค้นหา</li>}
             </ul>
           </motion.div>
         )}
@@ -289,7 +289,7 @@ let javaCache: Promise<JavaInfo[]> | null = null;
 export function JavaSelect({
   value,
   onChange,
-  autoLabel = "อัตโนมัติ (แนะนำ) — launcher เลือก Java ที่ถูกเวอร์ชันให้",
+  autoLabel = "อัตโนมัติ (แนะนำ) — Launcher จะเลือก Java เวอร์ชันที่เหมาะสมให้",
 }: {
   value: string | null;
   onChange: (path: string | null) => void;
@@ -349,7 +349,7 @@ export function JavaSelect({
             setCustom(e.target.value);
             setCheck(undefined);
           }}
-          placeholder="หรือวาง path ของ javaw.exe เอง"
+          placeholder="หรือระบุตำแหน่งไฟล์ javaw.exe ด้วยตนเอง"
           className={inputClass}
         />
         <Button onClick={verify} disabled={!custom.trim()}>
@@ -378,7 +378,7 @@ export function ResolutionInput({
         inputMode="numeric"
         value={width ?? ""}
         onChange={(e) => onChange(num(e.target.value), height)}
-        placeholder="กว้าง"
+        placeholder="ความกว้าง"
         className={`${inputClass} w-28`}
       />
       <span className="text-muted">×</span>
@@ -386,7 +386,7 @@ export function ResolutionInput({
         inputMode="numeric"
         value={height ?? ""}
         onChange={(e) => onChange(width, num(e.target.value))}
-        placeholder="สูง"
+        placeholder="ความสูง"
         className={`${inputClass} w-28`}
       />
     </div>
@@ -429,7 +429,7 @@ export function InstanceIcon({
 export function timeAgo(secs: number | null) {
   if (!secs) return "ยังไม่เคยเล่น";
   const d = Date.now() / 1000 - secs;
-  if (d < 60) return "เมื่อสักครู่";
+  if (d < 60) return "เมื่อครู่นี้";
   if (d < 3600) return `${Math.floor(d / 60)} นาทีที่แล้ว`;
   if (d < 86400) return `${Math.floor(d / 3600)} ชั่วโมงที่แล้ว`;
   return `${Math.floor(d / 86400)} วันที่แล้ว`;
@@ -514,13 +514,13 @@ export function LoaderSelect({
         <div className="flex items-center gap-2">
           {state === "loading" ? (
             <span className="flex items-center gap-2 text-xs text-muted">
-              <Loader2 size={13} className="animate-spin" /> กำลังโหลดเวอร์ชันของ {loaderNames[loader]}...
+              <Loader2 size={13} className="animate-spin" /> กำลังโหลดรายการเวอร์ชันของ {loaderNames[loader]}...
             </span>
           ) : state === "error" ? (
             <span className="text-xs text-red-300">{error}</span>
           ) : list.length === 0 ? (
             <span className="text-xs text-amber-300">
-              {loaderNames[loader]} ยังไม่รองรับ Minecraft {mc}
+              {loaderNames[loader]} ยังไม่รองรับ Minecraft เวอร์ชัน {mc}
             </span>
           ) : (
             <>

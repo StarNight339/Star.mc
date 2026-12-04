@@ -6,7 +6,7 @@ import { activeAccount, useAccounts } from "../store/accounts";
 import { SkinHead } from "./Accounts";
 
 const items: { id: Page; label: string; icon: typeof Home }[] = [
-  { id: "home", label: "หน้าแรก", icon: Home },
+  { id: "home", label: "หน้าหลัก", icon: Home },
   { id: "instances", label: "Instances", icon: Boxes },
   { id: "mods", label: "มอด", icon: Puzzle },
   { id: "console", label: "Console", icon: Terminal },
@@ -53,7 +53,7 @@ function AccountButton() {
   const account = useAccounts(activeAccount);
   const openModal = useAccounts((s) => s.openModal);
   const [hover, setHover] = useState(false);
-  const label = account ? account.name : "ล็อกอิน Microsoft";
+  const label = account ? account.name : "เข้าสู่ระบบด้วย Microsoft";
   return (
     <div className="relative" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
       <motion.button
