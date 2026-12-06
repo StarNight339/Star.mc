@@ -65,6 +65,8 @@ export interface Settings {
   height: number | null;
   minimizeOnLaunch: boolean;
   showSnapshots: boolean;
+  /** เกมแครชแบบที่เปิดใหม่แล้วเล่นต่อได้ → เปิดเกมใหม่ให้อัตโนมัติ */
+  autoRestart: boolean;
   msClientId: string | null;
   servers: SavedServer[];
   /** ชื่อไฟล์ใน <dataDir>/backgrounds (เปลี่ยนผ่าน setBackground เท่านั้น) */
@@ -210,6 +212,8 @@ export type Stage =
   | "loader"
   | "modpack"
   | "mods"
+  | "export"
+  | "backup"
   | "done"
   | "launching"
   | "running";
@@ -225,6 +229,90 @@ export interface LogLine {
   error: boolean;
 }
 
+/** ผลวิเคราะห์ตอนเกมแครช (ดู crash.rs) */
+export interface CrashInfo {
+  kind: string;
+  title: string;
+  detail: string;
+  /** วิธีแก้ที่แนะนำ */
+  fix: string;
+  /** เปิดเกมใหม่แล้วน่าจะเล่นต่อได้ */
+  retryable: boolean;
+  excerpt: string[];
+  reportFile: string | null;
+  reportText: string | null;
+  uptimeSecs: number;
+  exitCode: number | null;
+}
+
+export interface GameExit {
+  code: number | null;
+  instanceId: string;
+  /** ผู้เล่นกดบังคับปิดเอง */
+  killed: boolean;
+  crash: CrashInfo | null;
+}
+
+export interface World {
+  folder: string;
+  size: number;
+  modified: number;
+  hasIcon: boolean;
+}
+
+export interface WorldBackup {
+  file: string;
+  world: string;
+  created: number;
+  size: number;
+  auto: boolean;
+}
+
+export interface ExportEntry {
+  name: string;
+  dir: boolean;
+  size: number;
+  default: boolean;
+}
+
+export interface ExportOptions {
+  name: string;
+  version: string;
+  summary: string | null;
+  include: string[];
+}
+
+export interface ExportResult {
+  path: string;
+  modrinthFiles: number;
+  overrideFiles: number;
+}
+
+export interface CleanupCategory {
+  id: string;
+  label: string;
+  files: number;
+  bytes: number;
+  items: string[];
+}
+
+export interface CleanResult {
+  files: number;
+  bytes: number;
+}
+
+export function formatBytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(v >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
 export const api = {
   listVersions: (snapshots = false) => invoke<VersionList>("list_versions", { snapshots }),
 
@@ -235,6 +323,7 @@ export const api = {
     invoke<Instance>("create_instance", { name, version, loader, loaderVersion }),
   updateInstance: (instance: Instance) => invoke<Instance>("update_instance", { instance }),
   deleteInstance: (id: string) => invoke<void>("delete_instance", { id }),
+  duplicateInstance: (id: string, name: string) => invoke<Instance>("duplicate_instance", { id, name }),
   openInstanceFolder: (id: string, sub?: string) => invoke<void>("open_instance_folder", { id, sub }),
 
   searchMods: (id: string, kind: ModKind, query: string, sort: string, side: SideFilter, offset: number) =>
@@ -243,6 +332,8 @@ export const api = {
   installMod: (id: string, kind: ModKind, projectId: string) =>
     invoke<string[]>("install_mod", { id, kind, projectId }),
   updateMod: (id: string, kind: ModKind, file: string) => invoke<void>("update_mod", { id, kind, file }),
+  /** คืนจำนวนไฟล์ที่อัปเดต */
+  updateAllMods: (id: string, kind: ModKind) => invoke<number>("update_all_mods", { id, kind }),
   setModEnabled: (id: string, kind: ModKind, file: string, enabled: boolean) =>
     invoke<string>("set_mod_enabled", { id, kind, file, enabled }),
   removeMod: (id: string, kind: ModKind, file: string) => invoke<void>("remove_mod", { id, kind, file }),
@@ -256,6 +347,20 @@ export const api = {
   importModpack: (source: string, sync: boolean) => invoke<Instance>("import_modpack", { source, sync }),
   /** คืน true ถ้ามีเวอร์ชันใหม่ */
   syncInstance: (id: string) => invoke<boolean>("sync_instance", { id }),
+  listExportEntries: (id: string) => invoke<ExportEntry[]>("list_export_entries", { id }),
+  pickExportPath: (defaultName: string) => invoke<string | null>("pick_export_path", { defaultName }),
+  exportModpack: (id: string, options: ExportOptions, path: string) =>
+    invoke<ExportResult>("export_modpack", { id, options, path }),
+
+  listWorlds: (id: string) => invoke<World[]>("list_worlds", { id }),
+  listBackups: (id: string) => invoke<WorldBackup[]>("list_backups", { id }),
+  backupWorld: (id: string, world: string) => invoke<WorldBackup>("backup_world", { id, world }),
+  restoreBackup: (id: string, file: string) => invoke<void>("restore_backup", { id, file }),
+  deleteBackup: (id: string, file: string) => invoke<void>("delete_backup", { id, file }),
+  openBackupsFolder: (id: string) => invoke<void>("open_backups_folder", { id }),
+
+  scanCleanup: () => invoke<CleanupCategory[]>("scan_cleanup"),
+  runCleanup: (categories: string[]) => invoke<CleanResult>("run_cleanup", { categories }),
 
   pickImage: () => invoke<string | null>("pick_image"),
   setBackground: (path: string) => invoke<Settings>("set_background", { path }),
@@ -287,10 +392,7 @@ export const events = {
     listen<ProgressEvent>("install-progress", (e) => cb(e.payload)),
   onLog: (cb: (e: LogLine) => void): Promise<UnlistenFn> =>
     listen<LogLine>("game-log", (e) => cb(e.payload)),
-  onExit: (cb: (code: number | null, instanceId: string) => void): Promise<UnlistenFn> =>
-    listen<{ code: number | null; instanceId: string }>("game-exit", (e) =>
-      cb(e.payload.code, e.payload.instanceId),
-    ),
+  onExit: (cb: (e: GameExit) => void): Promise<UnlistenFn> => listen<GameExit>("game-exit", (e) => cb(e.payload)),
 };
 
 export const stageLabel: Record<Stage, string> = {
@@ -301,6 +403,8 @@ export const stageLabel: Record<Stage, string> = {
   loader: "กำลังติดตั้ง Mod loader (ครั้งแรกอาจใช้เวลา 1–2 นาที)",
   modpack: "กำลังติดตั้งไฟล์ Modpack",
   mods: "กำลังดาวน์โหลด",
+  export: "กำลังส่งออก Modpack",
+  backup: "กำลังสำรองโลก",
   done: "ติดตั้งเสร็จสมบูรณ์",
   launching: "กำลังเปิดเกม",
   running: "เกมกำลังทำงาน",

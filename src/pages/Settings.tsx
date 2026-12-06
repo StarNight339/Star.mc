@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Download, FolderOpen, RefreshCw } from "lucide-react";
+import { Check, Download, FolderOpen, HardDrive, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
 import { useUpdater } from "../store/updater";
-import { api, Settings as SettingsT } from "../lib/api";
+import { api, CleanupCategory, formatBytes, Settings as SettingsT } from "../lib/api";
+import { useGame } from "../store/game";
 import { useData } from "../store/instances";
 import { BackgroundControls } from "../components/Background";
 import { AppearanceEditor } from "../components/AppearanceEditor";
@@ -95,6 +96,11 @@ export function Settings() {
       </Section>
 
       <Section title="เกม">
+        <Toggle
+          label="เปิดเกมใหม่อัตโนมัติเมื่อเกมแครชแบบที่เปิดใหม่แล้วเล่นต่อได้ (เช่น เกมเด้งออกระหว่างเล่น)"
+          checked={draft.autoRestart}
+          onChange={(autoRestart) => patch({ autoRestart })}
+        />
         <Field label="ความละเอียดหน้าจอ" hint="เว้นว่างไว้เพื่อใช้ค่าเริ่มต้นของเกม (854×480)">
           <ResolutionInput
             width={draft.width}
@@ -148,6 +154,106 @@ export function Settings() {
         </div>
         <UpdateRow />
       </Section>
+
+      <Section title="พื้นที่จัดเก็บ">
+        <StorageCleanup />
+      </Section>
+    </div>
+  );
+}
+
+/** สแกนและลบไฟล์ที่ไม่มี instance ไหนใช้แล้ว */
+function StorageCleanup() {
+  const gameBusy = useGame((s) => s.phase === "running" || s.phase === "installing");
+  const [cats, setCats] = useState<CleanupCategory[]>();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<"scan" | "clean">();
+  const [result, setResult] = useState<string>();
+  const [error, setError] = useState<string>();
+
+  async function scan() {
+    setBusy("scan");
+    setError(undefined);
+    setResult(undefined);
+    try {
+      const list = await api.scanCleanup();
+      setCats(list);
+      setPicked(new Set(list.filter((c) => c.files > 0).map((c) => c.id)));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function clean() {
+    setBusy("clean");
+    setError(undefined);
+    try {
+      const r = await api.runCleanup([...picked]);
+      setResult(`ลบแล้ว ${r.files.toLocaleString()} ไฟล์ ได้พื้นที่คืน ${formatBytes(r.bytes)}`);
+      const list = await api.scanCleanup();
+      setCats(list);
+      setPicked(new Set());
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  const withFiles = cats?.filter((c) => c.files > 0) ?? [];
+  const total = withFiles.filter((c) => picked.has(c.id)).reduce((a, c) => a + c.bytes, 0);
+
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <div className="flex items-center justify-between gap-4">
+        <span className="min-w-0 text-muted">
+          ค้นหาเวอร์ชันเกม ไลบรารี Java และไฟล์อื่นที่ไม่มี Instance ใดใช้แล้ว หากภายหลังต้องใช้อีก Launcher จะดาวน์โหลดให้ใหม่เมื่อกดเล่น
+        </span>
+        <Button onClick={scan} disabled={!!busy}>
+          {busy === "scan" ? <Loader2 size={15} className="animate-spin" /> : <HardDrive size={15} />} สแกน
+        </Button>
+      </div>
+      {cats && withFiles.length === 0 && <p className="text-emerald-300">ไม่พบไฟล์ที่ไม่ได้ใช้</p>}
+      {withFiles.length > 0 && (
+        <div className="flex flex-col gap-1 rounded-xl bg-white/5 p-2 ring-1 ring-white/10">
+          {withFiles.map((c) => (
+            <label key={c.id} className="flex cursor-pointer items-start gap-3 rounded-lg px-2 py-1.5 hover:bg-white/5">
+              <input
+                type="checkbox"
+                className="mt-1 accent-[var(--color-accent)]"
+                checked={picked.has(c.id)}
+                onChange={(e) =>
+                  setPicked((p) => {
+                    const n = new Set(p);
+                    if (e.target.checked) n.add(c.id);
+                    else n.delete(c.id);
+                    return n;
+                  })
+                }
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block">{c.label}</span>
+                <span className="block truncate text-xs text-muted" title={c.items.join(", ")}>
+                  {c.items.length > 0 ? c.items.join(", ") : `${c.files.toLocaleString()} ไฟล์`}
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums text-muted">{formatBytes(c.bytes)}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {withFiles.length > 0 && (
+        <div className="flex items-center justify-end gap-3">
+          {gameBusy && <span className="text-xs text-amber-200">กรุณาปิดเกมก่อนล้างไฟล์</span>}
+          <Button variant="danger" onClick={clean} disabled={!!busy || picked.size === 0 || gameBusy}>
+            {busy === "clean" ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />} ลบ {formatBytes(total)}
+          </Button>
+        </div>
+      )}
+      {result && <p className="text-emerald-300">{result}</p>}
+      {error && <p className="text-red-300">{error}</p>}
     </div>
   );
 }

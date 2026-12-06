@@ -238,11 +238,7 @@ export function ModManager({ inst, kind }: { inst: Instance; kind: ModKind }) {
               <Button
                 className="py-1.5"
                 disabled={gameRunning || busy.size > 0}
-                onClick={() =>
-                  run("update-all", async () => {
-                    for (const m of updatable) await api.updateMod(inst.id, kind, m.file);
-                  })
-                }
+                onClick={() => run("update-all", () => api.updateAllMods(inst.id, kind))}
               >
                 <ArrowUpCircle size={14} /> อัปเดตทั้งหมด ({updatable.length})
               </Button>

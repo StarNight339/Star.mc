@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
   Camera,
+  Copy,
   FileWarning,
   FolderOpen,
   Globe,
@@ -15,6 +16,7 @@ import {
   ScrollText,
   Settings2,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { api, Instance, loaderNames, ModKind } from "../lib/api";
 import { useData } from "../store/instances";
@@ -23,12 +25,15 @@ import { useUi } from "../store/ui";
 import { Button, IconButton, InstanceIcon, timeAgo } from "../components/ui";
 import { kinds, ModManager } from "../components/ModManager";
 import { DeleteModal, InstanceSettingsForm } from "./Instances";
+import { DuplicateModal, ExportModal, UpdatesCard, WorldsPanel } from "../components/InstanceTools";
 
-type Tab = "overview" | ModKind | "settings";
+type Tab = "overview" | ModKind | "worlds" | "settings";
 
 export function InstanceDetail({ inst, onBack }: { inst: Instance; onBack: () => void }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const { play, phase } = useGame();
   const { select, selectedId } = useData();
   const setPage = useUi((s) => s.setPage);
@@ -37,6 +42,7 @@ export function InstanceDetail({ inst, onBack }: { inst: Instance; onBack: () =>
   const tabs: { id: Tab; label: string; icon: typeof Play }[] = [
     { id: "overview", label: "ภาพรวม", icon: LayoutDashboard },
     ...kinds.map((k) => ({ id: k.id as Tab, label: k.label, icon: k.icon })),
+    { id: "worlds", label: "โลก", icon: Globe },
     { id: "settings", label: "ตั้งค่า", icon: Settings2 },
   ];
 
@@ -58,6 +64,12 @@ export function InstanceDetail({ inst, onBack }: { inst: Instance; onBack: () =>
         <IconButton label="เปิดโฟลเดอร์" onClick={() => api.openInstanceFolder(inst.id)}>
           <FolderOpen size={17} />
         </IconButton>
+        <IconButton label="ส่งออกเป็น Modpack (.mrpack)" onClick={() => setExporting(true)}>
+          <Upload size={17} />
+        </IconButton>
+        <IconButton label="ทำสำเนา Instance" onClick={() => setDuplicating(true)}>
+          <Copy size={17} />
+        </IconButton>
         <IconButton label="ลบ Instance" danger onClick={() => setDeleting(true)}>
           <Trash2 size={17} />
         </IconButton>
@@ -74,12 +86,12 @@ export function InstanceDetail({ inst, onBack }: { inst: Instance; onBack: () =>
         </Button>
       </div>
 
-      <div className="flex gap-1 self-start rounded-xl bg-white/5 p-1 ring-1 ring-white/10">
+      <div className="flex max-w-full gap-1 self-start overflow-x-auto rounded-xl bg-white/5 p-1 ring-1 ring-white/10">
         {tabs.map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition-colors ${
+            className={`relative flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition-colors ${
               tab === t.id ? "font-medium text-white" : "text-muted hover:text-text"
             }`}
           >
@@ -101,12 +113,15 @@ export function InstanceDetail({ inst, onBack }: { inst: Instance; onBack: () =>
       {(tab === "mod" || tab === "resourcepack" || tab === "shader") && (
         <ModManager key={tab} inst={inst} kind={tab} />
       )}
+      {tab === "worlds" && <WorldsPanel inst={inst} />}
       {tab === "settings" && (
         <div className="glass max-w-2xl rounded-2xl p-5">
           <InstanceSettingsForm instance={inst} />
         </div>
       )}
 
+      <ExportModal inst={inst} open={exporting} onClose={() => setExporting(false)} />
+      <DuplicateModal inst={inst} open={duplicating} onClose={() => setDuplicating(false)} />
       <DeleteModal
         instance={deleting ? inst : null}
         onClose={() => {
@@ -228,6 +243,8 @@ function Overview({ inst, active, onTab }: { inst: Instance; active: boolean; on
           ))}
         </div>
       </section>
+
+      <UpdatesCard inst={inst} />
 
       <section className="glass flex flex-col gap-3 rounded-2xl p-5 md:col-span-2">
         <h2 className="text-xs font-semibold uppercase tracking-[0.15em] text-accent-2">โฟลเดอร์</h2>

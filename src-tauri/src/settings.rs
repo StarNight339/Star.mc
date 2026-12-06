@@ -15,6 +15,8 @@ pub struct Settings {
     /// ย่อหน้าต่าง launcher ตอนเกมเปิด และเด้งกลับมาตอนเกมปิด
     pub minimize_on_launch: bool,
     pub show_snapshots: bool,
+    /// เกมแครชแบบที่เปิดใหม่แล้วเล่นต่อได้ → เปิดเกมใหม่ให้อัตโนมัติ
+    pub auto_restart: bool,
     /// Azure App Registration Client ID (ถ้าไม่ได้ฝังไว้ตอน build)
     pub ms_client_id: Option<String>,
     /// เซิร์ฟเวอร์ที่บันทึกไว้ (แสดงสถานะที่หน้าแรก)
@@ -114,6 +116,7 @@ impl Default for Settings {
             height: None,
             minimize_on_launch: true,
             show_snapshots: false,
+            auto_restart: true,
             ms_client_id: None,
             servers: Vec::new(),
             background: None,

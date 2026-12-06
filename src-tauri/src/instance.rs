@@ -127,6 +127,18 @@ fn slugify(name: &str) -> String {
     if s.is_empty() { "instance".into() } else { s }
 }
 
+/// id ใหม่จากชื่อ ที่ยังไม่ซ้ำกับโฟลเดอร์ที่มีอยู่
+fn unique_id(name: &str) -> String {
+    let base = slugify(name);
+    let mut id = base.clone();
+    let mut n = 2;
+    while paths::instances().join(&id).exists() {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    id
+}
+
 pub fn create(name: &str, version: &str, loader: &str, loader_version: Option<String>) -> Result<Instance> {
     if !["vanilla", "fabric", "quilt", "forge", "neoforge"].contains(&loader) {
         return Err(Error::msg(format!("ไม่รู้จัก mod loader: {loader}")));
@@ -138,15 +150,8 @@ pub fn create(name: &str, version: &str, loader: &str, loader_version: Option<St
     if name.is_empty() {
         return Err(Error::msg("กรุณาตั้งชื่อ instance"));
     }
-    let base = slugify(name);
-    let mut id = base.clone();
-    let mut n = 2;
-    while paths::instances().join(&id).exists() {
-        id = format!("{base}-{n}");
-        n += 1;
-    }
     let inst = Instance {
-        id,
+        id: unique_id(name),
         name: name.to_string(),
         version: version.to_string(),
         loader: loader.to_string(),
@@ -163,6 +168,58 @@ pub fn create(name: &str, version: &str, loader: &str, loader_version: Option<St
     };
     save(&inst)?;
     Ok(inst)
+}
+
+/// ไม่คัดลอกตอนทำสำเนา instance
+const SKIP_ON_COPY: [&str; 3] = ["logs", "crash-reports", FILE];
+
+/// ทำสำเนา instance ทั้งโฟลเดอร์ (โลก มอด config) เป็นชื่อใหม่
+pub fn duplicate(id: &str, name: &str) -> Result<Instance> {
+    let src = load(id)?;
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::msg("กรุณาตั้งชื่อ instance"));
+    }
+    let new_id = unique_id(name);
+    let from = dir(id)?;
+    let to = dir(&new_id)?;
+    let copy = || -> Result<()> {
+        std::fs::create_dir_all(&to)?;
+        for e in std::fs::read_dir(&from)?.flatten() {
+            let name = e.file_name();
+            let n = name.to_string_lossy();
+            if SKIP_ON_COPY.contains(&n.as_ref()) || n.starts_with("hs_err_pid") {
+                continue;
+            }
+            copy_tree(&e.path(), &to.join(&name))?;
+        }
+        save(&Instance {
+            id: new_id.clone(),
+            name: name.to_string(),
+            created: now(),
+            last_played: None,
+            ..src
+        })
+    };
+    if let Err(e) = copy() {
+        let _ = std::fs::remove_dir_all(&to);
+        return Err(e);
+    }
+    load(&new_id)
+}
+
+/// คัดลอกไฟล์หรือโฟลเดอร์ (ไม่ตาม symlink; session.lock ของโลกที่เปิดอยู่ข้ามไป)
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
+    let meta = from.symlink_metadata()?;
+    if meta.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)?.flatten() {
+            copy_tree(&e.path(), &to.join(e.file_name()))?;
+        }
+    } else if meta.is_file() && from.file_name().is_none_or(|n| n != "session.lock") {
+        std::fs::copy(from, to)?;
+    }
+    Ok(())
 }
 
 pub fn delete(id: &str) -> Result<()> {

@@ -7,7 +7,9 @@ use crate::download::{self, Task};
 use crate::error::{Error, Result};
 use crate::instance::{self, Instance, PackSource};
 use crate::progress::Progress;
+use crate::{modrinth, worlds};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
 use std::path::{Component, Path, PathBuf};
@@ -115,7 +117,7 @@ impl Pack {
 }
 
 /// path ใน pack ต้องเป็น path สัมพัทธ์ที่อยู่ในโฟลเดอร์ instance เท่านั้น (กัน ../ และ C:\)
-fn safe_rel(p: &str) -> Result<PathBuf> {
+pub(crate) fn safe_rel(p: &str) -> Result<PathBuf> {
     let path = Path::new(p);
     let ok = !p.is_empty()
         && !p.contains(':')
@@ -301,6 +303,17 @@ pub async fn sync(
     let changed = inst.pack.as_ref().is_none_or(|p| p.version_id != pack.version_id());
     if changed {
         log(format!("[Star.mc] อัปเดต modpack {} → {}", pack.name(), pack.version_id()));
+        // pack เวอร์ชันใหม่อาจเปลี่ยนเวอร์ชันเกมหรือมอด: สำรองโลกไว้ก่อน
+        if load_state(&dir).is_some() {
+            let (id, p) = (inst.id.clone(), progress.clone());
+            let n = tokio::task::spawn_blocking(move || worlds::backup_all(&id, &p))
+                .await
+                .map_err(|e| Error::msg(e.to_string()))?
+                .map_err(|e| Error::msg(format!("สำรองโลกก่อนอัปเดต modpack ไม่สำเร็จ: {e}")))?;
+            if n > 0 {
+                log(format!("[Star.mc] สำรองโลก {n} โลกไว้ก่อนอัปเดตแล้ว"));
+            }
+        }
     }
     install(http, &dir, &pack, progress).await?;
 
@@ -314,6 +327,306 @@ pub async fn sync(
     });
     instance::save(inst)?;
     Ok(changed)
+}
+
+// ---------- ส่งออกเป็น .mrpack ----------
+
+/// โฟลเดอร์ที่ระบุไฟล์บน Modrinth ได้ (ไฟล์ที่หาไม่เจอจะใส่ใน overrides แทน)
+const CONTENT_DIRS: [&str; 3] = ["mods", "resourcepacks", "shaderpacks"];
+/// ไม่ให้เลือกส่งออก: ข้อมูลของ launcher, log และไฟล์ชั่วคราวของเกม
+const NEVER_EXPORT: [&str; 11] = [
+    "instance.json",
+    STATE_FILE,
+    "logs",
+    "crash-reports",
+    "natives",
+    ".fabric",
+    ".mixin.out",
+    "usercache.json",
+    "usernamecache.json",
+    "command_history.txt",
+    ".cache",
+];
+/// เลือกไว้ให้ตั้งแต่แรก: การตั้งค่าของมอดและสคริปต์ที่ pack ส่วนใหญ่ต้องมี
+const DEFAULT_EXPORT: [&str; 5] = ["config", "defaultconfigs", "kubejs", "scripts", "global_packs"];
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportOptions {
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub summary: Option<String>,
+    /// ไฟล์/โฟลเดอร์ระดับบนของ instance ที่จะใส่ใน overrides/ (จาก list_export_entries)
+    #[serde(default)]
+    pub include: Vec<String>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportEntry {
+    pub name: String,
+    pub dir: bool,
+    pub size: u64,
+    /// ค่าเริ่มต้นของช่องเลือก
+    pub default: bool,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub path: String,
+    /// ไฟล์ที่ผู้เล่นจะดาวน์โหลดจาก Modrinth
+    pub modrinth_files: usize,
+    /// ไฟล์ที่ฝังอยู่ใน .mrpack
+    pub override_files: usize,
+}
+
+fn exportable(name: &str) -> bool {
+    !NEVER_EXPORT.contains(&name)
+        && !CONTENT_DIRS.contains(&name)
+        && !name.starts_with("icon-")
+        && !name.starts_with("hs_err_pid")
+        && !name.ends_with(".part")
+}
+
+/// ไฟล์/โฟลเดอร์ระดับบนที่เลือกใส่ใน overrides ได้
+pub fn list_export_entries(id: &str) -> Result<Vec<ExportEntry>> {
+    let dir = instance::dir(id)?;
+    let mut out: Vec<ExportEntry> = std::fs::read_dir(&dir)?
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_str()?.to_string();
+            let meta = e.path().symlink_metadata().ok()?;
+            if !exportable(&name) || !(meta.is_dir() || meta.is_file()) {
+                return None;
+            }
+            let size = if meta.is_dir() {
+                worlds::walk_files(&e.path()).iter().map(|(_, s)| s).sum()
+            } else {
+                meta.len()
+            };
+            Some(ExportEntry { default: DEFAULT_EXPORT.contains(&name.as_str()), dir: meta.is_dir(), size, name })
+        })
+        .collect();
+    out.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Ok(out)
+}
+
+/// ค่า client_side/server_side ของ Modrinth → env ของ .mrpack
+fn env_side(s: &str) -> &'static str {
+    match s {
+        "optional" => "optional",
+        "unsupported" => "unsupported",
+        _ => "required",
+    }
+}
+
+fn loader_key(loader: &str) -> Option<&'static str> {
+    match loader {
+        "fabric" => Some("fabric-loader"),
+        "quilt" => Some("quilt-loader"),
+        "forge" => Some("forge"),
+        "neoforge" => Some("neoforge"),
+        _ => None,
+    }
+}
+
+/// สร้าง modrinth.index.json จากไฟล์ที่ระบุได้บน Modrinth
+/// คืน (index, path ของไฟล์ที่อยู่ใน index)
+fn build_index(
+    inst: &Instance,
+    opts: &ExportOptions,
+    files: &[(String, String)],
+    versions: &Value,
+    projects: &HashMap<String, Value>,
+) -> (Value, HashSet<String>) {
+    let mut entries = Vec::new();
+    let mut listed = HashSet::new();
+    for (rel, sha1) in files {
+        let Some(v) = versions.get(sha1) else { continue };
+        let Some(f) = v["files"]
+            .as_array()
+            .and_then(|fs| fs.iter().find(|f| f["hashes"]["sha1"].as_str() == Some(sha1.as_str())))
+        else {
+            continue;
+        };
+        let (Some(url), Some(sha512), Some(size)) =
+            (f["url"].as_str().filter(|u| u.starts_with("https://")), f["hashes"]["sha512"].as_str(), f["size"].as_u64())
+        else {
+            continue;
+        };
+        let mut entry = json!({
+            "path": rel,
+            "hashes": {"sha1": sha1, "sha512": sha512},
+            "downloads": [url],
+            "fileSize": size,
+        });
+        if let Some(p) = v["project_id"].as_str().and_then(|id| projects.get(id)) {
+            entry["env"] = json!({
+                "client": env_side(&modrinth::side(&p["client_side"])),
+                "server": env_side(&modrinth::side(&p["server_side"])),
+            });
+        }
+        entries.push(entry);
+        listed.insert(rel.clone());
+    }
+    let mut deps = serde_json::Map::new();
+    deps.insert("minecraft".into(), json!(inst.version));
+    if let (Some(key), Some(lv)) = (loader_key(&inst.loader), &inst.loader_version) {
+        deps.insert(key.into(), json!(lv));
+    }
+    let mut index = json!({
+        "formatVersion": 1,
+        "game": "minecraft",
+        "versionId": opts.version.trim(),
+        "name": opts.name.trim(),
+        "files": entries,
+        "dependencies": deps,
+    });
+    if let Some(s) = opts.summary.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        index["summary"] = json!(s);
+    }
+    (index, listed)
+}
+
+/// ส่งออก instance เป็น .mrpack ไปที่ `dest`
+pub async fn export(
+    http: &reqwest::Client,
+    id: &str,
+    opts: ExportOptions,
+    dest: PathBuf,
+    progress: &Progress,
+) -> Result<ExportResult> {
+    if opts.name.trim().is_empty() {
+        return Err(Error::msg("กรุณาตั้งชื่อ Modpack"));
+    }
+    if opts.version.trim().is_empty() {
+        return Err(Error::msg("กรุณาระบุเวอร์ชันของ Modpack"));
+    }
+    let inst = instance::load(id)?;
+    let dir = instance::dir(id)?;
+    let allowed: HashSet<String> = list_export_entries(id)?.into_iter().map(|e| e.name).collect();
+    if let Some(bad) = opts.include.iter().find(|n| !allowed.contains(*n)) {
+        return Err(Error::msg(format!("ส่งออก {bad} ไม่ได้")));
+    }
+    progress.report("export", 0, 0, true);
+
+    // ไฟล์ใน mods/resourcepacks/shaderpacks (ข้ามที่ปิดไว้): (path สัมพัทธ์, sha1) เฉพาะไฟล์ระดับบน
+    let (content, nested) = {
+        let dir = dir.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut top = Vec::new();
+            let mut nested = Vec::new();
+            for d in CONTENT_DIRS {
+                let base = dir.join(d);
+                for (path, _) in worlds::walk_files(&base) {
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    if name.ends_with(".disabled") || name.ends_with(".part") {
+                        continue;
+                    }
+                    let Ok(rel) = path.strip_prefix(&dir) else { continue };
+                    let rel = rel.to_string_lossy().replace('\\', "/");
+                    if path.parent() == Some(base.as_path()) {
+                        let bytes = std::fs::read(&path)?;
+                        top.push((rel, download::sha1_hex(&bytes)));
+                    } else {
+                        nested.push(rel); // เช่น shader ที่แตกเป็นโฟลเดอร์
+                    }
+                }
+            }
+            Ok::<_, Error>((top, nested))
+        })
+        .await
+        .map_err(|e| Error::msg(e.to_string()))??
+    };
+
+    let (versions, projects) = if content.is_empty() {
+        (json!({}), HashMap::new())
+    } else {
+        let hashes: Vec<&str> = content.iter().map(|(_, h)| h.as_str()).collect();
+        let versions = modrinth::post_json(
+            http,
+            &format!("{}/version_files", modrinth::API),
+            json!({"hashes": hashes, "algorithm": "sha1"}),
+        )
+        .await
+        .map_err(|e| Error::msg(format!("ตรวจไฟล์กับ Modrinth ไม่สำเร็จ (ต้องเชื่อมต่ออินเทอร์เน็ต): {e}")))?;
+        let ids: Vec<String> = versions
+            .as_object()
+            .map(|m| m.values().filter_map(|v| v["project_id"].as_str().map(String::from)).collect::<HashSet<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let projects = if ids.is_empty() {
+            HashMap::new()
+        } else {
+            modrinth::fetch_projects(http, &ids)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|p| Some((p["id"].as_str()?.to_string(), p)))
+                .collect()
+        };
+        (versions, projects)
+    };
+    let (index, listed) = build_index(&inst, &opts, &content, &versions, &projects);
+
+    // overrides: ไฟล์ที่หาบน Modrinth ไม่เจอ + ไฟล์/โฟลเดอร์ที่เลือก
+    let mut overrides: Vec<String> = content.iter().map(|(r, _)| r.clone()).filter(|r| !listed.contains(r)).collect();
+    overrides.extend(nested);
+    for name in &opts.include {
+        let p = dir.join(name);
+        if p.is_dir() {
+            for (path, _) in worlds::walk_files(&p) {
+                if let Ok(rel) = path.strip_prefix(&dir) {
+                    overrides.push(rel.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        } else if p.is_file() {
+            overrides.push(name.clone());
+        }
+    }
+    overrides.sort();
+    overrides.dedup();
+
+    let modrinth_files = listed.len();
+    let override_files = overrides.len();
+    let p = progress.clone();
+    let dest_out = dest.clone();
+    tokio::task::spawn_blocking(move || write_mrpack(&dir, &index, &overrides, &dest_out, &p))
+        .await
+        .map_err(|e| Error::msg(e.to_string()))??;
+    Ok(ExportResult { path: dest.to_string_lossy().into_owned(), modrinth_files, override_files })
+}
+
+fn write_mrpack(dir: &Path, index: &Value, overrides: &[String], dest: &Path, progress: &Progress) -> Result<()> {
+    use std::io::Write;
+    let mut tmp_name = dest.file_name().unwrap_or_default().to_os_string();
+    tmp_name.push(".part");
+    let tmp = dest.with_file_name(tmp_name);
+    let write = || -> Result<()> {
+        let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(std::fs::File::create(&tmp)?));
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file(INDEX, opts)?;
+        zip.write_all(&serde_json::to_vec_pretty(index)?)?;
+        let total = overrides.len() as u64;
+        for (i, rel) in overrides.iter().enumerate() {
+            let path = dir.join(safe_rel(rel)?);
+            let large = path.metadata().map(|m| m.len() >= u32::MAX as u64).unwrap_or(false);
+            zip.start_file(format!("overrides/{rel}"), opts.large_file(large))?;
+            std::io::copy(&mut std::fs::File::open(&path)?, &mut zip)?;
+            progress.report("export", i as u64 + 1, total, false);
+        }
+        zip.finish()?.flush()?;
+        Ok(())
+    };
+    if let Err(e) = write() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    std::fs::rename(&tmp, dest)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -424,10 +737,86 @@ mod tests {
     }
 
     #[test]
+    fn export_index_uses_modrinth_files() {
+        let inst: Instance = serde_json::from_value(json!({"id":"t","name":"t","version":"1.21.1","loader":"fabric","loaderVersion":"0.16.9"})).unwrap();
+        let opts = ExportOptions { name: " My Pack ".into(), version: "1.0.0".into(), summary: Some("".into()), include: vec![] };
+        let files = vec![("mods/sodium.jar".to_string(), "aaa".to_string()), ("mods/own.jar".to_string(), "bbb".to_string())];
+        let versions = json!({"aaa": {"project_id":"P1","files":[
+            {"hashes":{"sha1":"zzz","sha512":"x"},"url":"https://cdn.modrinth.com/other.jar","size":1},
+            {"hashes":{"sha1":"aaa","sha512":"s512"},"url":"https://cdn.modrinth.com/sodium.jar","size":42}]}});
+        let projects: HashMap<String, Value> = [("P1".to_string(), json!({"client_side":"required","server_side":"unsupported"}))].into();
+        let (index, listed) = build_index(&inst, &opts, &files, &versions, &projects);
+        assert_eq!(listed.len(), 1);
+        assert!(listed.contains("mods/sodium.jar"));
+        assert_eq!(index["name"], "My Pack");
+        assert!(index.get("summary").is_none());
+        assert_eq!(index["dependencies"]["fabric-loader"], "0.16.9");
+        let f = &index["files"][0];
+        assert_eq!(f["downloads"][0], "https://cdn.modrinth.com/sodium.jar");
+        assert_eq!(f["hashes"]["sha512"], "s512");
+        assert_eq!(f["fileSize"], 42);
+        assert_eq!(f["env"]["server"], "unsupported");
+        // ส่งออกแล้วต้องอ่านกลับเป็น pack ได้
+        let bytes = make_pack(&serde_json::to_string(&index).unwrap(), &[]);
+        let pack = Pack::parse(bytes).unwrap();
+        assert_eq!(pack.target().unwrap().loader, "fabric");
+        assert_eq!(pack.version_id(), "1.0.0");
+    }
+
+    #[test]
+    fn export_entry_filter() {
+        assert!(exportable("config"));
+        assert!(exportable("options.txt"));
+        assert!(!exportable("mods"));
+        assert!(!exportable("instance.json"));
+        assert!(!exportable(".starmc-pack.json"));
+        assert!(!exportable("icon-1234.png"));
+        assert!(!exportable("logs"));
+    }
+
+    #[test]
     fn overrides_reject_traversal() {
         let bytes = make_pack(FABRIC_INDEX, &[("overrides/../../evil.txt", "x")]);
         let dir = std::env::temp_dir().join(format!("starmc-test-trav-{}", std::process::id()));
         assert!(extract_overrides(&bytes, &dir).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    /// `XDG_DATA_HOME=/tmp/starmc-e2e cargo test sandbox_ -- --ignored` (Linux)
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn sandbox_export_roundtrip() {
+        assert!(crate::paths::root().to_string_lossy().contains("starmc-e2e"), "ต้องรันในโฟลเดอร์ทดลองเท่านั้น");
+        let inst = instance::create("E2E Export", "1.20.1", "forge", Some("47.3.0".into())).unwrap();
+        let dir = instance::dir(&inst.id).unwrap();
+        std::fs::create_dir_all(dir.join("config/sub")).unwrap();
+        std::fs::write(dir.join("config/sub/a.toml"), "x=1").unwrap();
+        std::fs::write(dir.join("options.txt"), "fov:1").unwrap();
+        std::fs::create_dir_all(dir.join("shaderpacks/MyShader/shaders")).unwrap();
+        std::fs::write(dir.join("shaderpacks/MyShader/shaders/a.fsh"), "void main(){}").unwrap();
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let entries = list_export_entries(&inst.id).unwrap();
+        assert!(entries.iter().any(|e| e.name == "config" && e.default && e.dir));
+        assert!(entries.iter().any(|e| e.name == "options.txt" && !e.default));
+        assert!(!entries.iter().any(|e| e.name == "logs" || e.name == "instance.json" || e.name == "shaderpacks"));
+
+        let http = reqwest::Client::new();
+        let dest = std::env::temp_dir().join(format!("starmc-export-{}.mrpack", std::process::id()));
+        let opts = ExportOptions { name: "E2E".into(), version: "2.0".into(), summary: None, include: vec!["config".into()] };
+        let r = export(&http, &inst.id, opts, dest.clone(), &Progress::silent()).await.unwrap();
+        assert_eq!(r.modrinth_files, 0);
+        assert_eq!(r.override_files, 2, "config/sub/a.toml + shader ที่แตกเป็นโฟลเดอร์");
+        let pack = Pack::parse(std::fs::read(&dest).unwrap()).unwrap();
+        assert_eq!(pack.target().unwrap(), Target { mc: "1.20.1".into(), loader: "forge".into(), loader_version: Some("47.3.0".into()) });
+        let out = std::env::temp_dir().join(format!("starmc-export-out-{}", std::process::id()));
+        extract_overrides(&pack.bytes, &out).unwrap();
+        assert_eq!(std::fs::read_to_string(out.join("config/sub/a.toml")).unwrap(), "x=1");
+        assert!(out.join("shaderpacks/MyShader/shaders/a.fsh").is_file());
+        assert!(!out.join("options.txt").exists());
+
+        let bad = ExportOptions { name: "E2E".into(), version: "2.0".into(), summary: None, include: vec!["../../etc".into()] };
+        assert!(export(&http, &inst.id, bad, dest.clone(), &Progress::silent()).await.is_err());
+        let _ = std::fs::remove_file(&dest);
+        let _ = std::fs::remove_dir_all(&out);
+        instance::delete(&inst.id).unwrap();
     }
 }

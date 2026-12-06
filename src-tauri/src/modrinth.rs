@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
-const API: &str = "https://api.modrinth.com/v2";
+pub(crate) const API: &str = "https://api.modrinth.com/v2";
 /// กันการวนติดตั้ง dependency ไม่รู้จบ
 const MAX_INSTALL: usize = 60;
 
@@ -84,7 +84,7 @@ pub struct Hit {
     pub server_side: String,
 }
 
-fn side(v: &Value) -> String {
+pub(crate) fn side(v: &Value) -> String {
     v.as_str().unwrap_or("unknown").to_string()
 }
 
@@ -219,11 +219,11 @@ fn scan(dir: &Path, kind: Kind) -> Vec<(String, String)> {
     out
 }
 
-async fn post_json(http: &reqwest::Client, url: &str, body: Value) -> Result<Value> {
+pub(crate) async fn post_json(http: &reqwest::Client, url: &str, body: Value) -> Result<Value> {
     Ok(http.post(url).json(&body).send().await?.error_for_status()?.json().await?)
 }
 
-async fn fetch_projects(http: &reqwest::Client, ids: &[String]) -> Result<Vec<Value>> {
+pub(crate) async fn fetch_projects(http: &reqwest::Client, ids: &[String]) -> Result<Vec<Value>> {
     Ok(http
         .get(format!("{API}/projects"))
         .query(&[("ids", serde_json::to_string(ids)?)])
@@ -437,20 +437,73 @@ pub async fn update(http: &reqwest::Client, inst: &Instance, kind: Kind, file: &
     }
     let v: Value = res.error_for_status()?.json().await?;
     let f = primary_file(&v).ok_or_else(|| Error::msg("เวอร์ชันใหม่ไม่มีไฟล์"))?;
-    let mut task = file_task(&dir, kind, f)?;
-    let disabled = file.ends_with(".disabled");
-    let new_name = task.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let task = file_task(&dir, kind, f)?;
     download::fetch_all(http, vec![task.clone()], "mods", progress).await?;
-    if disabled {
+    swap_in(&dir, file, task.path)
+}
+
+/// วางไฟล์เวอร์ชันใหม่ (ที่ดาวน์โหลดแล้ว) แทนไฟล์เดิม
+fn swap_in(dir: &Path, old_file: &str, mut new_path: PathBuf) -> Result<()> {
+    if old_file.ends_with(".disabled") {
         // ไฟล์เดิมปิดอยู่ → ไฟล์ใหม่ก็ปิดไว้เหมือนเดิม
+        let new_name = new_path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let off = dir.join(format!("{new_name}.disabled"));
-        std::fs::rename(&task.path, &off)?;
-        task.path = off;
+        std::fs::rename(&new_path, &off)?;
+        new_path = off;
     }
-    if task.path != path {
-        let _ = std::fs::remove_file(path);
+    let old = dir.join(old_file);
+    if new_path != old {
+        let _ = std::fs::remove_file(old);
     }
     Ok(())
+}
+
+/// อัปเดตทุกไฟล์ที่มีเวอร์ชันใหม่ในครั้งเดียว (ข้ามไฟล์ที่ modpack จัดการ) คืนจำนวนไฟล์ที่อัปเดต
+pub async fn update_all(http: &reqwest::Client, inst: &Instance, kind: Kind, progress: &Progress) -> Result<usize> {
+    let dir = folder(inst, kind)?;
+    let managed = modpack::managed_files(&instance::dir(&inst.id)?);
+    let files: Vec<(String, String)> = {
+        let d = dir.clone();
+        tokio::task::spawn_blocking(move || scan(&d, kind))
+            .await
+            .map_err(|e| Error::msg(e.to_string()))?
+            .into_iter()
+            .filter(|(name, _)| !managed.contains(&format!("{}/{name}", kind.folder())))
+            .collect()
+    };
+    if files.is_empty() {
+        return Ok(0);
+    }
+    let hashes: Vec<&str> = files.iter().map(|(_, h)| h.as_str()).collect();
+    let current = post_json(http, &format!("{API}/version_files"), json!({"hashes": hashes, "algorithm": "sha1"})).await?;
+    let mut body = json!({"hashes": hashes, "algorithm": "sha1", "game_versions": [inst.version]});
+    if let Some(l) = loaders(inst, kind)? {
+        body["loaders"] = json!(l);
+    }
+    let latest = post_json(http, &format!("{API}/version_files/update"), body).await?;
+
+    // (ไฟล์เดิม, งานดาวน์โหลดไฟล์ใหม่)
+    let mut plans: Vec<(String, Task)> = Vec::new();
+    let mut targets = HashSet::new();
+    for (name, hash) in &files {
+        let new = &latest[hash.as_str()];
+        let Some(new_id) = new["id"].as_str() else { continue };
+        if current[hash.as_str()]["id"].as_str() == Some(new_id) {
+            continue;
+        }
+        let Some(task) = primary_file(new).and_then(|f| file_task(&dir, kind, f).ok()) else { continue };
+        if targets.insert(task.path.clone()) {
+            plans.push((name.clone(), task));
+        }
+    }
+    if plans.is_empty() {
+        return Ok(0);
+    }
+    download::fetch_all(http, plans.iter().map(|(_, t)| t.clone()).collect(), "mods", progress).await?;
+    for (old, task) in &plans {
+        swap_in(&dir, old, task.path.clone())?;
+    }
+    Ok(plans.len())
 }
 
 pub fn set_enabled(inst: &Instance, kind: Kind, file: &str, enabled: bool) -> Result<String> {

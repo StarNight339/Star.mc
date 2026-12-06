@@ -26,7 +26,11 @@
     "security": {
       "assetProtocol": {
         "enable": true,
-        "scope": ["$DATA/StarMC/backgrounds/bg-*", "$DATA/StarMC/instances/*/icon-*"]
+        "scope": [
+          "$DATA/StarMC/backgrounds/bg-*",
+          "$DATA/StarMC/instances/*/icon-*",
+          "$DATA/StarMC/instances/*/saves/*/icon.png"
+        ]
       },
       "csp": {
         "default-src": "'self'",

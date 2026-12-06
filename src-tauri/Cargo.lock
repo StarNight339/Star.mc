@@ -4258,6 +4258,7 @@ name = "star-mc"
 version = "1.2.0"
 dependencies = [
  "base64 0.23.1",
+ "chrono",
  "dirs",
  "futures",
  "getrandom 0.4.3",
