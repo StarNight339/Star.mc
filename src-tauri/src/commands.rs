@@ -11,7 +11,7 @@ use crate::settings::{self, Settings};
 use crate::loaders::{self, LoaderVersion};
 use crate::modrinth::{self, Installed, Kind, SearchResult};
 use crate::crash::{self, CrashInfo};
-use crate::{cleanup, images, install, modpack, paths, server, worlds};
+use crate::{cleanup, curseforge, images, install, modpack, paths, projects, server, worlds};
 use md5::{Digest, Md5};
 use serde::Serialize;
 use std::process::Stdio;
@@ -185,7 +185,7 @@ pub async fn pick_modpack_file(app: AppHandle) -> Result<Option<String>> {
         app.dialog()
             .file()
             .set_title("เลือก modpack")
-            .add_filter("Modrinth modpack", &["mrpack"])
+            .add_filter("Modpack (.mrpack, CurseForge .zip)", &["mrpack", "zip"])
             .blocking_pick_file()
     })
     .await
@@ -201,11 +201,25 @@ pub async fn import_modpack(
     state: State<'_, AppState>,
     source: String,
     sync: bool,
-) -> Result<Instance> {
+) -> Result<curseforge::CfInstall> {
     let progress = Progress::new(app);
-    let inst = modpack::create_instance(&state.http, &source, sync, &progress).await?;
+    let path = std::path::Path::new(source.trim());
+    // ไฟล์ .zip ในเครื่อง → modpack ของ CurseForge
+    let result = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && path.is_file() {
+        let p = path.to_path_buf();
+        let bytes = blocking(move || Ok(std::fs::read(p)?)).await?;
+        if !curseforge::is_cf_zip(&bytes) {
+            return Err(Error::msg("ไฟล์ .zip นี้ไม่ใช่ modpack ของ CurseForge (ไม่มี manifest.json)"));
+        }
+        curseforge::install_zip(&state.http, bytes, &progress).await?
+    } else {
+        curseforge::CfInstall {
+            instance: modpack::create_instance(&state.http, &source, sync, &progress).await?,
+            blocked: vec![],
+        }
+    };
     progress.report("done", 1, 1, true);
-    Ok(inst)
+    Ok(result)
 }
 
 /// ตรวจและติดตั้งอัปเดต modpack ตอนนี้เลย (ปกติจะทำเองก่อนเล่น) คืน true ถ้ามีเวอร์ชันใหม่
@@ -601,10 +615,96 @@ pub async fn install_mod(
     id: String,
     kind: Kind,
     project_id: String,
+    version_id: Option<String>,
 ) -> Result<Vec<String>> {
     ensure_not_running(&state)?;
     let inst = load_instance(id).await?;
-    modrinth::install(&state.http, &inst, kind, &project_id, &Progress::new(app)).await
+    let progress = Progress::new(app);
+    let names = modrinth::install(&state.http, &inst, kind, &project_id, version_id.as_deref(), &progress).await?;
+    progress.report("done", 1, 1, true);
+    Ok(names)
+}
+
+// ---------- หน้ารายละเอียดโปรเจกต์ / modpack ----------
+
+fn check_source(source: &str) -> Result<()> {
+    match source {
+        "modrinth" | "curseforge" => Ok(()),
+        _ => Err(Error::msg(format!("ไม่รู้จักแหล่ง {source}"))),
+    }
+}
+
+#[tauri::command]
+pub async fn project_detail(state: State<'_, AppState>, source: String, id: String) -> Result<projects::ProjectDetail> {
+    check_source(&source)?;
+    if source == "curseforge" {
+        curseforge::project(&state.http, &id).await
+    } else {
+        projects::modrinth_project(&state.http, &id).await
+    }
+}
+
+#[tauri::command]
+pub async fn project_versions(state: State<'_, AppState>, source: String, id: String) -> Result<Vec<projects::VersionInfo>> {
+    check_source(&source)?;
+    if source == "curseforge" {
+        curseforge::versions(&state.http, &id).await
+    } else {
+        projects::modrinth_versions(&state.http, &id).await
+    }
+}
+
+/// README จาก GitHub (None = ไม่ใช่ repo บน GitHub หรือไม่มี README)
+#[tauri::command]
+pub async fn project_readme(state: State<'_, AppState>, source_url: String) -> Result<Option<projects::Readme>> {
+    projects::github_readme(&state.http, &source_url).await
+}
+
+#[tauri::command]
+pub async fn curseforge_available() -> bool {
+    blocking(|| Ok(curseforge::available())).await.unwrap_or(false)
+}
+
+#[tauri::command]
+pub async fn search_modpacks(
+    state: State<'_, AppState>,
+    source: String,
+    query: String,
+    sort: String,
+    offset: u32,
+) -> Result<SearchResult> {
+    check_source(&source)?;
+    if source == "curseforge" {
+        curseforge::search_modpacks(&state.http, &query, &sort, offset).await
+    } else {
+        projects::modrinth_search_modpacks(&state.http, &query, &sort, offset).await
+    }
+}
+
+/// ติดตั้ง modpack เป็น instance ใหม่ (version_id = None → เวอร์ชันล่าสุด)
+#[tauri::command]
+pub async fn install_modpack(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source: String,
+    project_id: String,
+    version_id: Option<String>,
+) -> Result<curseforge::CfInstall> {
+    check_source(&source)?;
+    let progress = Progress::new(app);
+    let result = if source == "curseforge" {
+        curseforge::install_modpack(&state.http, &project_id, version_id.as_deref(), &progress).await?
+    } else {
+        progress.report("modpack", 0, 0, true);
+        let (url, _) = projects::modrinth_pack_url(&state.http, &project_id, version_id.as_deref()).await?;
+        let pack = modpack::fetch(&state.http, &url).await?;
+        curseforge::CfInstall {
+            instance: modpack::create_from_pack(&state.http, &pack, None, &progress).await?,
+            blocked: vec![],
+        }
+    };
+    progress.report("done", 1, 1, true);
+    Ok(result)
 }
 
 #[tauri::command]

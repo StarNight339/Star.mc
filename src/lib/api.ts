@@ -68,6 +68,8 @@ export interface Settings {
   /** เกมแครชแบบที่เปิดใหม่แล้วเล่นต่อได้ → เปิดเกมใหม่ให้อัตโนมัติ */
   autoRestart: boolean;
   msClientId: string | null;
+  /** CurseForge API key ที่ใส่เอง (null = ใช้ค่าที่ฝังไว้ตอน build ถ้ามี) */
+  curseforgeKey: string | null;
   servers: SavedServer[];
   /** ชื่อไฟล์ใน <dataDir>/backgrounds (เปลี่ยนผ่าน setBackground เท่านั้น) */
   background: string | null;
@@ -177,11 +179,78 @@ export interface InstalledMod {
   iconUrl: string | null;
   projectId: string | null;
   version: string | null;
+  /** id เวอร์ชันบน Modrinth */
+  versionId: string | null;
   update: string | null;
   /** ติดตั้งโดย modpack */
   managed: boolean;
   clientSide: Side | null;
   serverSide: Side | null;
+}
+
+export type ProjectSource = "modrinth" | "curseforge";
+
+export interface ProjectLink {
+  label: string;
+  url: string;
+}
+
+export interface ProjectDetail {
+  source: ProjectSource;
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  body: string;
+  bodyFormat: "markdown" | "html";
+  iconUrl: string | null;
+  author: string | null;
+  downloads: number;
+  followers: number | null;
+  categories: string[];
+  links: ProjectLink[];
+  gallery: { url: string; title: string | null }[];
+  license: string | null;
+  clientSide: Side | null;
+  serverSide: Side | null;
+  updated: string | null;
+  webUrl: string;
+  sourceUrl: string | null;
+}
+
+export interface VersionInfo {
+  id: string;
+  name: string;
+  versionNumber: string;
+  versionType: "release" | "beta" | "alpha";
+  gameVersions: string[];
+  loaders: string[];
+  date: string;
+  downloads: number;
+  fileName: string | null;
+  size: number | null;
+  /** false = ผู้สร้างไม่อนุญาตให้โหลดผ่าน launcher อื่น */
+  downloadable: boolean;
+}
+
+export interface Readme {
+  markdown: string;
+  rawBase: string;
+  htmlBase: string;
+  url: string;
+}
+
+/** ไฟล์ใน modpack ของ CurseForge ที่ต้องโหลดเองจากเว็บ */
+export interface BlockedFile {
+  name: string;
+  fileName: string;
+  folder: string;
+  url: string;
+}
+
+export interface ModpackInstall {
+  instance: Instance;
+  blocked: BlockedFile[];
 }
 
 export interface Account {
@@ -329,8 +398,18 @@ export const api = {
   searchMods: (id: string, kind: ModKind, query: string, sort: string, side: SideFilter, offset: number) =>
     invoke<ModSearch>("search_mods", { id, kind, query, sort, side, offset }),
   listMods: (id: string, kind: ModKind) => invoke<InstalledMod[]>("list_mods", { id, kind }),
-  installMod: (id: string, kind: ModKind, projectId: string) =>
-    invoke<string[]>("install_mod", { id, kind, projectId }),
+  /** versionId = null → เวอร์ชันล่าสุดที่เข้ากับ instance (ถ้าติดตั้งอยู่แล้วจะถูกแทนที่) */
+  installMod: (id: string, kind: ModKind, projectId: string, versionId: string | null = null) =>
+    invoke<string[]>("install_mod", { id, kind, projectId, versionId }),
+
+  projectDetail: (source: ProjectSource, id: string) => invoke<ProjectDetail>("project_detail", { source, id }),
+  projectVersions: (source: ProjectSource, id: string) => invoke<VersionInfo[]>("project_versions", { source, id }),
+  projectReadme: (sourceUrl: string) => invoke<Readme | null>("project_readme", { sourceUrl }),
+  curseforgeAvailable: () => invoke<boolean>("curseforge_available"),
+  searchModpacks: (source: ProjectSource, query: string, sort: string, offset: number) =>
+    invoke<ModSearch>("search_modpacks", { source, query, sort, offset }),
+  installModpack: (source: ProjectSource, projectId: string, versionId: string | null = null) =>
+    invoke<ModpackInstall>("install_modpack", { source, projectId, versionId }),
   updateMod: (id: string, kind: ModKind, file: string) => invoke<void>("update_mod", { id, kind, file }),
   /** คืนจำนวนไฟล์ที่อัปเดต */
   updateAllMods: (id: string, kind: ModKind) => invoke<number>("update_all_mods", { id, kind }),
@@ -344,7 +423,7 @@ export const api = {
 
   pickModpackFile: () => invoke<string | null>("pick_modpack_file"),
   /** source = URL หรือ path ของไฟล์ .mrpack */
-  importModpack: (source: string, sync: boolean) => invoke<Instance>("import_modpack", { source, sync }),
+  importModpack: (source: string, sync: boolean) => invoke<ModpackInstall>("import_modpack", { source, sync }),
   /** คืน true ถ้ามีเวอร์ชันใหม่ */
   syncInstance: (id: string) => invoke<boolean>("sync_instance", { id }),
   listExportEntries: (id: string) => invoke<ExportEntry[]>("list_export_entries", { id }),

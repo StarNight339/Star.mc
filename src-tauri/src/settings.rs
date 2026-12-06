@@ -19,6 +19,8 @@ pub struct Settings {
     pub auto_restart: bool,
     /// Azure App Registration Client ID (ถ้าไม่ได้ฝังไว้ตอน build)
     pub ms_client_id: Option<String>,
+    /// CurseForge API key (ถ้าไม่ได้ฝังไว้ตอน build) ใช้ค้นหา/ติดตั้ง modpack จาก CurseForge
+    pub curseforge_key: Option<String>,
     /// เซิร์ฟเวอร์ที่บันทึกไว้ (แสดงสถานะที่หน้าแรก)
     pub servers: Vec<SavedServer>,
     /// ภาพพื้นหลังหน้าแรก: ชื่อไฟล์ใน backgrounds/ (None = พื้นหลังดาวเดิม)
@@ -118,6 +120,7 @@ impl Default for Settings {
             show_snapshots: false,
             auto_restart: true,
             ms_client_id: None,
+            curseforge_key: None,
             servers: Vec::new(),
             background: None,
             background_dim: 40,

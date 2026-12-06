@@ -21,6 +21,7 @@ import { useUpdater } from "../store/updater";
 import { api, CleanupCategory, formatBytes, Settings as SettingsT } from "../lib/api";
 import { useGame } from "../store/game";
 import { useData } from "../store/instances";
+import { useUi } from "../store/ui";
 import { BackgroundControls } from "../components/Background";
 import { AppearanceEditor } from "../components/AppearanceEditor";
 import { applyAppearance } from "../lib/appearance";
@@ -32,7 +33,12 @@ export function Settings() {
   const [savedFlash, setSavedFlash] = useState(false);
   const [error, setError] = useState<string>();
   const timer = useRef<number>(undefined);
-  const [category, setCategory] = useState<CategoryId | null>(null);
+  const [category, setCategory] = useState<CategoryId | null>(() => {
+    // เปิดหมวดที่หน้าอื่นขอไว้ (เช่นปุ่ม "ตั้งค่า API key" ในหน้า Modpack)
+    const target = useUi.getState().settingsTarget as CategoryId | null;
+    if (target) useUi.setState({ settingsTarget: null });
+    return target;
+  });
   const [version, setVersion] = useState("");
   const updateReady = useUpdater((s) => !!s.update && (s.status === "available" || s.status === "downloading"));
   useEffect(() => {
@@ -131,9 +137,9 @@ export function Settings() {
     },
     {
       id: "account",
-      title: "บัญชี (สำหรับนักพัฒนา)",
-      description: "Azure Client ID สำหรับการเข้าสู่ระบบด้วย Microsoft",
-      summary: draft.msClientId ? "ใช้ Client ID ที่กำหนดเอง" : "ใช้ค่าเริ่มต้น",
+      title: "บัญชีและ API",
+      description: "Azure Client ID ของ Microsoft และ CurseForge API key",
+      summary: draft.curseforgeKey ? "ตั้งค่า CurseForge API key แล้ว" : draft.msClientId ? "ใช้ Client ID ที่กำหนดเอง" : "ใช้ค่าเริ่มต้น",
       icon: KeyRound,
       color: "from-slate-400/30 to-slate-500/20 text-slate-200",
     },
@@ -332,6 +338,24 @@ export function Settings() {
                     value={draft.msClientId ?? ""}
                     onChange={(e) => patch({ msClientId: e.target.value.trim() || null })}
                     placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                    className={`${inputClass} font-mono`}
+                  />
+                </Field>
+              </Section>
+            )}
+            {current.id === "account" && (
+              <Section title="CurseForge">
+                <Field
+                  label="CurseForge API key"
+                  hint="ใช้ค้นหาและติดตั้ง Modpack จาก CurseForge — ขอ key ได้ฟรีที่ console.curseforge.com (ปล่อยว่าง = ใช้ key ที่ฝังมากับตัวติดตั้ง ถ้ามี)"
+                >
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={draft.curseforgeKey ?? ""}
+                    onChange={(e) => patch({ curseforgeKey: e.target.value.trim() || null })}
+                    placeholder="$2a$10$..."
                     className={`${inputClass} font-mono`}
                   />
                 </Field>

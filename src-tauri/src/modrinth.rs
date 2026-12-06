@@ -150,6 +150,10 @@ pub async fn search(
         .error_for_status()?
         .json()
         .await?;
+    Ok(parse_search(&v))
+}
+
+pub(crate) fn parse_search(v: &Value) -> SearchResult {
     let hits = v["hits"]
         .as_array()
         .map(|a| a.as_slice())
@@ -167,7 +171,7 @@ pub async fn search(
             server_side: side(&h["server_side"]),
         })
         .collect();
-    Ok(SearchResult { hits, total: v["total_hits"].as_u64().unwrap_or(0) })
+    SearchResult { hits, total: v["total_hits"].as_u64().unwrap_or(0) }
 }
 
 // ---------- ไฟล์ที่ติดตั้งอยู่ ----------
@@ -182,6 +186,8 @@ pub struct Installed {
     pub icon_url: Option<String>,
     pub project_id: Option<String>,
     pub version: Option<String>,
+    /// id เวอร์ชันบน Modrinth (ใช้บอกว่าติดตั้งเวอร์ชันไหนอยู่)
+    pub version_id: Option<String>,
     /// เวอร์ชันใหม่ที่อัปเดตได้
     pub update: Option<String>,
     /// ติดตั้งโดย modpack (จัดการผ่าน modpack เท่านั้น)
@@ -251,6 +257,7 @@ pub async fn list_installed(http: &reqwest::Client, inst: &Instance, kind: Kind)
             icon_url: None,
             project_id: None,
             version: None,
+            version_id: None,
             update: None,
             managed: managed.contains(&format!("{}/{name}", kind.folder())),
             client_side: None,
@@ -302,6 +309,7 @@ pub async fn list_installed(http: &reqwest::Client, inst: &Instance, kind: Kind)
         }
         item.project_id = pid;
         item.version = v["version_number"].as_str().map(String::from);
+        item.version_id = v["id"].as_str().map(String::from);
         let new = &latest[hash.as_str()];
         if new["id"].as_str().is_some_and(|id| Some(id) != v["id"].as_str()) {
             item.update = new["version_number"].as_str().map(String::from);
@@ -356,17 +364,15 @@ pub async fn install(
     inst: &Instance,
     kind: Kind,
     project_id: &str,
+    version_id: Option<&str>,
     progress: &Progress,
 ) -> Result<Vec<String>> {
     let dir = folder(inst, kind)?;
     // โปรเจกต์ที่มีอยู่แล้ว (ทั้ง mods และอื่น ๆ ระบุด้วย sha1)
-    let have: HashSet<String> = list_installed(http, inst, kind)
-        .await?
-        .into_iter()
-        .filter_map(|i| i.project_id)
-        .collect();
+    let installed = list_installed(http, inst, kind).await?;
+    let have: HashSet<String> = installed.iter().filter_map(|i| i.project_id.clone()).collect();
 
-    let mut queue = VecDeque::from([(project_id.to_string(), None::<String>)]);
+    let mut queue = VecDeque::from([(project_id.to_string(), version_id.map(String::from))]);
     let mut seen = HashSet::new();
     let mut tasks = Vec::new();
     while let Some((pid, version_id)) = queue.pop_front() {
@@ -380,6 +386,12 @@ pub async fn install(
             Some(id) => Some(http.get(format!("{API}/version/{id}")).send().await?.error_for_status()?.json::<Value>().await?),
             None => best_version(http, inst, kind, &pid).await?,
         };
+        if pid == project_id
+            && let Some(v) = &v
+            && v["project_id"].as_str().is_some_and(|p| p != project_id)
+        {
+            return Err(Error::msg("เวอร์ชันนี้ไม่ใช่ของโปรเจกต์ที่เลือก"));
+        }
         let Some(v) = v else {
             if pid == project_id {
                 return Err(Error::msg(format!(
@@ -408,11 +420,26 @@ pub async fn install(
             }
         }
     }
-    let names = tasks
+    let names: Vec<String> = tasks
         .iter()
         .filter_map(|t| t.path.file_name().map(|n| n.to_string_lossy().into_owned()))
         .collect();
+    let main_path = tasks.first().map(|t| t.path.clone());
     download::fetch_all(http, tasks, "mods", progress).await?;
+    // เปลี่ยนเวอร์ชัน: วางไฟล์ใหม่แทนไฟล์เดิมของโปรเจกต์เดียวกัน (คงสถานะเปิด/ปิดไว้)
+    if let Some(new_path) = main_path {
+        let olds: Vec<&Installed> = installed.iter().filter(|i| i.project_id.as_deref() == Some(project_id)).collect();
+        let mut new_path = Some(new_path);
+        for old in olds {
+            match new_path.take() {
+                Some(p) => swap_in(&dir, &old.file, p)?,
+                None if dir.join(&old.file) != dir.join(&names[0]) => {
+                    let _ = std::fs::remove_file(dir.join(&old.file));
+                }
+                None => {}
+            }
+        }
+    }
     Ok(names)
 }
 

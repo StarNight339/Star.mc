@@ -59,6 +59,8 @@ struct PackState {
 pub struct Pack {
     index: Index,
     bytes: Arc<Vec<u8>>,
+    /// โฟลเดอร์ในไฟล์ zip ที่แตกทับลง instance (ตามลำดับ ตัวหลังทับตัวแรก)
+    overrides: Vec<String>,
 }
 
 /// เวอร์ชันเกมและ mod loader ที่ pack ต้องการ: (minecraft, loader, loader_version)
@@ -77,14 +79,20 @@ impl Pack {
         zip.by_name(INDEX)
             .map_err(|_| Error::msg("ไม่พบ modrinth.index.json — ไฟล์นี้ไม่ใช่ modpack ของ Modrinth"))?
             .read_to_string(&mut text)?;
-        let index: Index = serde_json::from_str(&text)?;
+        drop(zip);
+        Self::from_index(serde_json::from_str::<Value>(&text)?, bytes, vec!["overrides/".into(), "client-overrides/".into()])
+    }
+
+    /// pack จาก index ที่สร้างเอง (เช่นแปลงจาก CurseForge) + ไฟล์ zip ที่มี overrides
+    pub fn from_index(index: Value, bytes: Vec<u8>, overrides: Vec<String>) -> Result<Self> {
+        let index: Index = serde_json::from_value(index)?;
         if index.game != "minecraft" {
             return Err(Error::msg(format!("modpack นี้เป็นของเกม {} ไม่ใช่ Minecraft", index.game)));
         }
         if index.format_version != 1 {
             return Err(Error::msg(format!("ไม่รองรับ .mrpack รุ่น {}", index.format_version)));
         }
-        Ok(Self { index, bytes: Arc::new(bytes) })
+        Ok(Self { index, bytes: Arc::new(bytes), overrides })
     }
 
     pub fn name(&self) -> &str {
@@ -161,14 +169,14 @@ pub fn managed_files(dir: &Path) -> HashSet<String> {
 }
 
 /// แตก overrides/ แล้วตามด้วย client-overrides/ (ตัวหลังทับตัวแรก)
-fn extract_overrides(bytes: &[u8], dir: &Path) -> Result<usize> {
+fn extract_overrides(bytes: &[u8], prefixes: &[String], dir: &Path) -> Result<usize> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes))?;
     let mut count = 0;
-    for prefix in ["overrides/", "client-overrides/"] {
+    for prefix in prefixes {
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i)?;
             let name = entry.name().map(|n| n.to_string()).unwrap_or_default();
-            let Some(rel) = name.strip_prefix(prefix).map(str::to_string) else {
+            let Some(rel) = name.strip_prefix(prefix.as_str()).map(str::to_string) else {
                 continue;
             };
             if entry.is_dir() || rel.is_empty() {
@@ -232,8 +240,9 @@ async fn install(http: &reqwest::Client, dir: &Path, pack: &Pack, progress: &Pro
     if prev.as_ref().is_none_or(|p| p.version_id != pack.index.version_id) {
         progress.report("modpack", 0, 0, true);
         let bytes = pack.bytes.clone();
+        let prefixes = pack.overrides.clone();
         let d = dir.to_path_buf();
-        tokio::task::spawn_blocking(move || extract_overrides(&bytes, &d))
+        tokio::task::spawn_blocking(move || extract_overrides(&bytes, &prefixes, &d))
             .await
             .map_err(|e| Error::msg(e.to_string()))??;
     }
@@ -256,6 +265,16 @@ pub async fn create_instance(
     }
     progress.report("modpack", 0, 0, true);
     let pack = fetch(http, source).await?;
+    create_from_pack(http, &pack, sync.then(|| source.to_string()), progress).await
+}
+
+/// สร้าง instance จาก pack ที่อ่านแล้ว (ถ้าติดตั้งไม่สำเร็จจะลบ instance ทิ้ง)
+pub async fn create_from_pack(
+    http: &reqwest::Client,
+    pack: &Pack,
+    sync_url: Option<String>,
+    progress: &Progress,
+) -> Result<Instance> {
     let t = pack.target()?;
     let mut inst = {
         let name = pack.name().to_string();
@@ -264,13 +283,13 @@ pub async fn create_instance(
             .map_err(|e| Error::msg(e.to_string()))??
     };
     inst.pack = Some(PackSource {
-        url: sync.then(|| source.to_string()),
+        url: sync_url,
         name: pack.name().to_string(),
         version_id: pack.version_id().to_string(),
     });
 
     let dir = instance::dir(&inst.id)?;
-    if let Err(e) = install(http, &dir, &pack, progress).await {
+    if let Err(e) = install(http, &dir, pack, progress).await {
         let _ = instance::delete(&inst.id);
         return Err(e);
     }
@@ -632,6 +651,10 @@ fn write_mrpack(dir: &Path, index: &Value, overrides: &[String], dest: &Path, pr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn std_prefixes() -> Vec<String> {
+        vec!["overrides/".into(), "client-overrides/".into()]
+    }
     use std::io::Write;
 
     fn make_pack(index: &str, extra: &[(&str, &str)]) -> Vec<u8> {
@@ -697,7 +720,7 @@ mod tests {
         );
         let dir = std::env::temp_dir().join(format!("starmc-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(extract_overrides(&bytes, &dir).unwrap(), 3);
+        assert_eq!(extract_overrides(&bytes, &std_prefixes(), &dir).unwrap(), 3);
         assert_eq!(std::fs::read_to_string(dir.join("config/a.txt")).unwrap(), "client");
         assert_eq!(std::fs::read_to_string(dir.join("options.txt")).unwrap(), "opts");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -778,7 +801,7 @@ mod tests {
     fn overrides_reject_traversal() {
         let bytes = make_pack(FABRIC_INDEX, &[("overrides/../../evil.txt", "x")]);
         let dir = std::env::temp_dir().join(format!("starmc-test-trav-{}", std::process::id()));
-        assert!(extract_overrides(&bytes, &dir).is_err());
+        assert!(extract_overrides(&bytes, &std_prefixes(), &dir).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
     /// `XDG_DATA_HOME=/tmp/starmc-e2e cargo test sandbox_ -- --ignored` (Linux)
@@ -808,7 +831,7 @@ mod tests {
         let pack = Pack::parse(std::fs::read(&dest).unwrap()).unwrap();
         assert_eq!(pack.target().unwrap(), Target { mc: "1.20.1".into(), loader: "forge".into(), loader_version: Some("47.3.0".into()) });
         let out = std::env::temp_dir().join(format!("starmc-export-out-{}", std::process::id()));
-        extract_overrides(&pack.bytes, &out).unwrap();
+        extract_overrides(&pack.bytes, &pack.overrides, &out).unwrap();
         assert_eq!(std::fs::read_to_string(out.join("config/sub/a.toml")).unwrap(), "x=1");
         assert!(out.join("shaderpacks/MyShader/shaders/a.fsh").is_file());
         assert!(!out.join("options.txt").exists());

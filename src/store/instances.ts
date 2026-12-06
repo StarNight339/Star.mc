@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, Instance, LoaderId, Settings, SystemInfo, VersionEntry } from "../lib/api";
+import { api, Instance, LoaderId, ModpackInstall, ProjectSource, Settings, SystemInfo, VersionEntry } from "../lib/api";
 
 function saved(key: string) {
   try {
@@ -30,7 +30,9 @@ interface DataState {
   refreshInstances: () => Promise<void>;
   select: (id: string) => void;
   createInstance: (name: string, version: string, loader: LoaderId, loaderVersion: string | null) => Promise<Instance>;
-  importModpack: (source: string, sync: boolean) => Promise<Instance>;
+  importModpack: (source: string, sync: boolean) => Promise<ModpackInstall>;
+  /** ติดตั้ง modpack จาก Modrinth/CurseForge เป็น instance ใหม่แล้วเลือกไว้ */
+  installModpack: (source: ProjectSource, projectId: string, versionId?: string | null) => Promise<ModpackInstall>;
   syncInstance: (id: string) => Promise<boolean>;
   updateInstance: (inst: Instance) => Promise<void>;
   deleteInstance: (id: string) => Promise<void>;
@@ -87,10 +89,17 @@ export const useData = create<DataState>((set, get) => ({
   },
 
   importModpack: async (source, sync) => {
-    const inst = await api.importModpack(source, sync);
+    const r = await api.importModpack(source, sync);
     await get().refreshInstances();
-    get().select(inst.id);
-    return inst;
+    get().select(r.instance.id);
+    return r;
+  },
+
+  installModpack: async (source, projectId, versionId = null) => {
+    const r = await api.installModpack(source, projectId, versionId);
+    await get().refreshInstances();
+    get().select(r.instance.id);
+    return r;
   },
 
   syncInstance: async (id) => {

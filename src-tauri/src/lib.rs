@@ -3,6 +3,7 @@ mod auth;
 mod cleanup;
 mod commands;
 mod crash;
+mod curseforge;
 mod download;
 mod error;
 mod images;
@@ -15,6 +16,7 @@ mod modpack;
 mod modrinth;
 mod mojang;
 mod paths;
+mod projects;
 mod progress;
 mod rules;
 mod secure;
@@ -82,6 +84,12 @@ pub fn run() {
             commands::search_mods,
             commands::list_mods,
             commands::install_mod,
+            commands::project_detail,
+            commands::project_versions,
+            commands::project_readme,
+            commands::curseforge_available,
+            commands::search_modpacks,
+            commands::install_modpack,
             commands::update_mod,
             commands::update_all_mods,
             commands::set_mod_enabled,

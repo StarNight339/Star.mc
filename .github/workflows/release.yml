@@ -5,6 +5,7 @@
 #   TAURI_SIGNING_PRIVATE_KEY            เนื้อหาไฟล์ private key ที่คู่กับ pubkey ใน tauri.conf.json
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD   รหัสผ่านของ key (เว้นว่างได้ถ้าไม่ได้ตั้ง)
 #   STARMC_MS_CLIENT_ID                  (ไม่บังคับ) Azure client ID ที่จะฝังในตัวโปรแกรม
+#   STARMC_CURSEFORGE_KEY                (ไม่บังคับ) CurseForge API key ที่จะฝังในตัวโปรแกรม (ไม่ใส่ = ผู้ใช้ใส่เองในหน้าตั้งค่า)
 name: Release
 
 on:
@@ -56,6 +57,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           STARMC_MS_CLIENT_ID: ${{ secrets.STARMC_MS_CLIENT_ID }}
+          STARMC_CURSEFORGE_KEY: ${{ secrets.STARMC_CURSEFORGE_KEY }}
         with:
           tauriScript: bun run tauri
           tagName: ${{ github.ref_name }}
