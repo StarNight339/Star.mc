@@ -1,0 +1,45 @@
+# ตรวจโค้ดทุกครั้งที่ push หรือเปิด pull request: TypeScript + build หน้าเว็บ, clippy และเทสต์ของ Rust
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (tsc + vite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+
+  rust:
+    name: Rust (clippy + test)
+    # launcher ทำมาสำหรับ Windows เป็นหลัก จึงตรวจบน Windows ให้ตรงกับเครื่องที่ใช้จริง
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      # tauri::generate_context!() ต้องมีโฟลเดอร์ dist ตอนคอมไพล์
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test --locked
