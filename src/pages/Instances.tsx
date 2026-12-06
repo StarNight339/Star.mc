@@ -7,6 +7,7 @@ import { progressText } from "../store/game";
 import { useData } from "../store/instances";
 import { useGame } from "../store/game";
 import { useUi } from "../store/ui";
+import { useModpackResult } from "../components/ModpackResult";
 import {
   Button,
   Field,
@@ -267,8 +268,9 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
     setBusy(true);
     setError(undefined);
     try {
-      await importModpack(source, mode === "url" && sync);
+      const r = await importModpack(source, mode === "url" && sync);
       onClose();
+      if (r.blocked.length > 0) useModpackResult.getState().show(r);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -293,8 +295,8 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
     <Modal open={open} onClose={busy ? () => {} : onClose} title="Import modpack">
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted">
-          รองรับไฟล์ <b className="text-white">.mrpack</b> (Modrinth) — สามารถส่งออกจาก Modrinth App, packwiz หรือดาวน์โหลดได้จาก
-          modrinth.com
+          รองรับไฟล์ <b className="text-white">.mrpack</b> (Modrinth) และ <b className="text-white">.zip</b> ของ CurseForge
+          (ต้องตั้งค่า CurseForge API key) — หรือค้นหาและติดตั้งได้โดยตรงที่หน้า มอด › Modpacks
         </p>
         <div className="flex gap-1 rounded-xl bg-white/5 p-1 ring-1 ring-white/10">
           {tab("file", <FileArchive size={15} />, "จากไฟล์")}

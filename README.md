@@ -10,10 +10,16 @@ A desktop launcher for **Minecraft: Java Edition**, built with [Tauri 2](https:/
 - **Vanilla install**: downloads game files, libraries and assets from Mojang's official servers
 - **Mod loaders**: Fabric, Quilt, Forge and NeoForge
 - **Java detection**: finds the Java runtimes installed on the system and picks one that suits each version
-- **Modpacks**: import Modrinth `.mrpack` files from disk or a URL. Packs imported from a URL can update themselves before each launch
-- **Modrinth browser**: search and install mods, resource packs and shaders for the selected instance. Required dependencies are installed too. Each mod can be updated, turned off or removed
+- **Modpacks**: browse and install modpacks from Modrinth or CurseForge as new instances, or import a Modrinth `.mrpack` (from disk or a URL) or a CurseForge `.zip`. Packs imported from a URL can update themselves before each launch. CurseForge files whose authors block third-party downloads are never fetched behind their back: the launcher lists them with links so you can download them from CurseForge yourself
+- **Mod browser**: search and install mods, resource packs and shaders from Modrinth for the selected instance. Required dependencies are installed too. Each mod can be updated, turned off or removed
+- **Project pages**: click any mod or modpack to see its description, GitHub README, screenshots and full version list. The version you have installed is marked, and you can install or switch to any other version
 - **Server status**: save servers to see their MOTD, online players and ping. Join a server straight from the launcher
 - **Game console**: shows the game's log output while it runs. Filter by level, open the logs and crash-report folders, or force-close a game that has frozen
+- **Crash help**: when the game crashes, Star.mc reads the log, crash report and JVM error file, explains the likely cause (not enough RAM, wrong Java, missing or duplicate mods, mixin errors, graphics drivers and more) and suggests a fix. If the crash is the kind that a restart fixes, such as the game closing mid-session, it relaunches the game after a 3-second countdown (at most twice in a row; can be turned off in Settings)
+- **World backups**: back up and restore each world from the instance's Worlds tab. All worlds are backed up automatically before a modpack update or a game version change (the last 3 automatic backups per world are kept). Backups live in `backups/<instance>/`, so they survive deleting the instance
+- **Export and duplicate**: export an instance as a Modrinth `.mrpack` (files from Modrinth are linked, everything else is embedded) or copy it to a new instance
+- **Update everything**: check and update all mods, resource packs and shaders of an instance at once
+- **Storage cleanup**: Settings → Storage finds game versions, libraries, assets, Java runtimes and installers that no instance uses any more, and deletes the ones you pick
 - **Microsoft account login**: sign in with your own Microsoft account to play the copy of Minecraft you own
 
 ## Microsoft sign-in
@@ -60,6 +66,27 @@ STARMC_MS_CLIENT_ID=<your-client-id> bun run tauri build
 ```
 
 You can also enter the client ID on the launcher's Settings page.
+
+CurseForge modpacks need a CurseForge API key (free from [console.curseforge.com](https://console.curseforge.com)). Build one in with `STARMC_CURSEFORGE_KEY=<key>`, or enter it under Settings → Accounts and API. Without a key, only the CurseForge features are unavailable.
+
+## Releasing
+
+Pushing a tag `v*` runs `.github/workflows/release.yml`, which builds the installer, signs the update files and publishes a GitHub release with `latest.json`, so installed copies of Star.mc update themselves.
+
+1. Once, add these repository secrets (Settings → Secrets and variables → Actions):
+   - `TAURI_SIGNING_PRIVATE_KEY`: the private key that matches `plugins.updater.pubkey` in `tauri.conf.json`
+   - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password (leave empty if it has none)
+   - `STARMC_MS_CLIENT_ID` (optional): an Azure client ID to build in
+   - `STARMC_CURSEFORGE_KEY` (optional): a CurseForge API key to build in
+2. For each release:
+   ```sh
+   node scripts/bump-version.mjs 1.3.0
+   git commit -am "Release 1.3.0"
+   git tag v1.3.0
+   git push && git push origin v1.3.0
+   ```
+
+The workflow stops early if the tag does not match the version in the project files or the signing key is missing. Every push also runs `.github/workflows/ci.yml` (TypeScript check, frontend build, `cargo clippy` and `cargo test`).
 
 ## License
 

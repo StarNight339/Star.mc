@@ -16,6 +16,15 @@ pub struct Progress {
     last: Mutex<Instant>,
 }
 
+impl Clone for Progress {
+    fn clone(&self) -> Self {
+        Self {
+            app: self.app.clone(),
+            last: Mutex::new(Instant::now() - Duration::from_secs(1)),
+        }
+    }
+}
+
 impl Progress {
     pub fn new(app: AppHandle) -> Self {
         Self {

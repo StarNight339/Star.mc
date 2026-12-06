@@ -10,7 +10,8 @@ use crate::progress::Progress;
 use crate::settings::{self, Settings};
 use crate::loaders::{self, LoaderVersion};
 use crate::modrinth::{self, Installed, Kind, SearchResult};
-use crate::{images, install, modpack, paths, server};
+use crate::crash::{self, CrashInfo};
+use crate::{cleanup, curseforge, images, install, modpack, paths, projects, server, worlds};
 use md5::{Digest, Md5};
 use serde::Serialize;
 use std::process::Stdio;
@@ -27,6 +28,8 @@ pub struct AppState {
     pub login_cancel: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     /// สั่งปิดเกมที่เปิดอยู่
     pub game_kill: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// กำลังล้างไฟล์ (ห้ามเปิดเกมระหว่างนี้)
+    pub cleaning: AtomicBool,
 }
 
 impl AppState {
@@ -40,6 +43,7 @@ impl AppState {
             game_running: Arc::new(AtomicBool::new(false)),
             login_cancel: std::sync::Mutex::new(None),
             game_kill: std::sync::Mutex::new(None),
+            cleaning: AtomicBool::new(false),
         }
     }
 }
@@ -62,7 +66,14 @@ struct LogLine {
 struct GameExit {
     code: Option<i32>,
     instance_id: String,
+    /// ผู้เล่นกดบังคับปิดเอง
+    killed: bool,
+    /// มีค่าเมื่อเกมแครช
+    crash: Option<CrashInfo>,
 }
+
+/// เก็บ log ท้าย ๆ ไว้วิเคราะห์ตอนเกมแครช
+const LOG_TAIL: usize = 4000;
 
 // ---------- เวอร์ชัน ----------
 
@@ -113,7 +124,8 @@ pub async fn create_instance(
 }
 
 #[tauri::command]
-pub async fn update_instance(instance: Instance) -> Result<Instance> {
+pub async fn update_instance(app: AppHandle, instance: Instance) -> Result<Instance> {
+    let progress = Progress::new(app);
     blocking(move || {
         // ห้ามเปลี่ยน id/created จาก UI
         let old = instance::load(&instance.id)?;
@@ -144,10 +156,23 @@ pub async fn update_instance(instance: Instance) -> Result<Instance> {
         } else if inst.loader_version.as_deref().is_none_or(|v| v.trim().is_empty()) {
             return Err(Error::msg("กรุณาเลือกเวอร์ชันของ mod loader"));
         }
+        // เปลี่ยนเวอร์ชันเกม: โลกอาจอัปเกรดแล้วย้อนกลับไม่ได้ จึงสำรองไว้ก่อน
+        if old.version != inst.version {
+            worlds::backup_all(&inst.id, &progress)
+                .map_err(|e| Error::msg(format!("สำรองโลกก่อนเปลี่ยนเวอร์ชันไม่สำเร็จ: {e}")))?;
+        }
         instance::save(&inst)?;
         Ok(inst)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn duplicate_instance(state: State<'_, AppState>, id: String, name: String) -> Result<Instance> {
+    if state.game_running.load(Ordering::SeqCst) {
+        return Err(Error::msg("ปิดเกมก่อนทำสำเนา instance"));
+    }
+    blocking(move || instance::duplicate(&id, &name)).await
 }
 
 // ---------- modpack ----------
@@ -160,7 +185,7 @@ pub async fn pick_modpack_file(app: AppHandle) -> Result<Option<String>> {
         app.dialog()
             .file()
             .set_title("เลือก modpack")
-            .add_filter("Modrinth modpack", &["mrpack"])
+            .add_filter("Modpack (.mrpack, CurseForge .zip)", &["mrpack", "zip"])
             .blocking_pick_file()
     })
     .await
@@ -176,11 +201,25 @@ pub async fn import_modpack(
     state: State<'_, AppState>,
     source: String,
     sync: bool,
-) -> Result<Instance> {
+) -> Result<curseforge::CfInstall> {
     let progress = Progress::new(app);
-    let inst = modpack::create_instance(&state.http, &source, sync, &progress).await?;
+    let path = std::path::Path::new(source.trim());
+    // ไฟล์ .zip ในเครื่อง → modpack ของ CurseForge
+    let result = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && path.is_file() {
+        let p = path.to_path_buf();
+        let bytes = blocking(move || Ok(std::fs::read(p)?)).await?;
+        if !curseforge::is_cf_zip(&bytes) {
+            return Err(Error::msg("ไฟล์ .zip นี้ไม่ใช่ modpack ของ CurseForge (ไม่มี manifest.json)"));
+        }
+        curseforge::install_zip(&state.http, bytes, &progress).await?
+    } else {
+        curseforge::CfInstall {
+            instance: modpack::create_instance(&state.http, &source, sync, &progress).await?,
+            blocked: vec![],
+        }
+    };
     progress.report("done", 1, 1, true);
-    Ok(inst)
+    Ok(result)
 }
 
 /// ตรวจและติดตั้งอัปเดต modpack ตอนนี้เลย (ปกติจะทำเองก่อนเล่น) คืน true ถ้ามีเวอร์ชันใหม่
@@ -226,6 +265,121 @@ pub async fn open_instance_folder(id: String, sub: Option<String>) -> Result<()>
 pub async fn open_data_folder() -> Result<()> {
     tokio::fs::create_dir_all(paths::root()).await?;
     tauri_plugin_opener::open_path(paths::root(), None::<&str>).map_err(|e| Error::msg(e.to_string()))
+}
+
+#[tauri::command]
+pub async fn list_export_entries(id: String) -> Result<Vec<modpack::ExportEntry>> {
+    blocking(move || modpack::list_export_entries(&id)).await
+}
+
+/// เปิดหน้าต่างเลือกที่บันทึกไฟล์ .mrpack
+#[tauri::command]
+pub async fn pick_export_path(app: AppHandle, default_name: String) -> Result<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let name: String = default_name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || " -_.()".contains(c) { c } else { '_' })
+        .collect();
+    let picked = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("ส่งออก modpack")
+            .set_file_name(format!("{}.mrpack", name.trim()))
+            .add_filter("Modrinth modpack", &["mrpack"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| Error::msg(e.to_string()))?;
+    Ok(picked
+        .and_then(|p| p.into_path().ok())
+        .map(|p| {
+            if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mrpack")) {
+                p
+            } else {
+                p.with_extension("mrpack")
+            }
+        })
+        .map(|p| p.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub async fn export_modpack(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    options: modpack::ExportOptions,
+    path: String,
+) -> Result<modpack::ExportResult> {
+    let progress = Progress::new(app);
+    let r = modpack::export(&state.http, &id, options, std::path::PathBuf::from(path), &progress).await?;
+    progress.report("done", 1, 1, true);
+    Ok(r)
+}
+
+// ---------- โลกและไฟล์สำรอง ----------
+
+#[tauri::command]
+pub async fn list_worlds(id: String) -> Result<Vec<worlds::World>> {
+    blocking(move || worlds::list_worlds(&id)).await
+}
+
+#[tauri::command]
+pub async fn list_backups(id: String) -> Result<Vec<worlds::Backup>> {
+    blocking(move || worlds::list_backups(&id)).await
+}
+
+fn ensure_closed(state: &AppState, what: &str) -> Result<()> {
+    if state.game_running.load(Ordering::SeqCst) {
+        return Err(Error::msg(format!("ปิดเกมก่อน{what} (โลกที่เปิดอยู่อาจบันทึกไม่ครบ)")));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn backup_world(app: AppHandle, state: State<'_, AppState>, id: String, world: String) -> Result<worlds::Backup> {
+    ensure_closed(&state, "สำรองโลก")?;
+    let progress = Progress::new(app);
+    blocking(move || worlds::backup(&id, &world, false, &progress)).await
+}
+
+#[tauri::command]
+pub async fn restore_backup(app: AppHandle, state: State<'_, AppState>, id: String, file: String) -> Result<()> {
+    ensure_closed(&state, "กู้คืนโลก")?;
+    let progress = Progress::new(app);
+    blocking(move || worlds::restore(&id, &file, &progress)).await
+}
+
+#[tauri::command]
+pub async fn delete_backup(id: String, file: String) -> Result<()> {
+    blocking(move || worlds::delete_backup(&id, &file)).await
+}
+
+#[tauri::command]
+pub async fn open_backups_folder(id: String) -> Result<()> {
+    let d = worlds::backups_dir(&id)?;
+    tokio::fs::create_dir_all(&d).await?;
+    tauri_plugin_opener::open_path(d, None::<&str>).map_err(|e| Error::msg(e.to_string()))
+}
+
+// ---------- ล้างไฟล์ที่ไม่ใช้ ----------
+
+#[tauri::command]
+pub async fn scan_cleanup() -> Result<Vec<cleanup::Category>> {
+    blocking(cleanup::scan).await
+}
+
+#[tauri::command]
+pub async fn run_cleanup(state: State<'_, AppState>, categories: Vec<String>) -> Result<cleanup::CleanResult> {
+    if state.cleaning.swap(true, Ordering::SeqCst) {
+        return Err(Error::msg("กำลังล้างไฟล์อยู่แล้ว"));
+    }
+    let result = if state.game_running.load(Ordering::SeqCst) {
+        Err(Error::msg("ปิดเกมก่อนล้างไฟล์"))
+    } else {
+        blocking(move || cleanup::clean(&categories)).await
+    };
+    state.cleaning.store(false, Ordering::SeqCst);
+    result
 }
 
 // ---------- ตั้งค่า / ระบบ / Java ----------
@@ -369,7 +523,9 @@ pub async fn list_accounts() -> Vec<PublicAccount> {
 pub async fn login_microsoft(app: AppHandle, state: State<'_, AppState>) -> Result<PublicAccount> {
     let client_id = accounts::client_id()?;
     let (tx, rx) = tokio::sync::oneshot::channel();
-    *state.login_cancel.lock().unwrap() = Some(tx);
+    if let Ok(mut c) = state.login_cancel.lock() {
+        *c = Some(tx);
+    }
     let status = |s: &str| {
         let _ = app.emit("login-status", s.to_string());
     };
@@ -391,7 +547,9 @@ pub async fn login_microsoft(app: AppHandle, state: State<'_, AppState>) -> Resu
         r = flow => r,
         _ = rx => Err(Error::msg("ยกเลิกการล็อกอินแล้ว")),
     };
-    state.login_cancel.lock().unwrap().take();
+    if let Ok(mut c) = state.login_cancel.lock() {
+        c.take();
+    }
     // ดึง launcher กลับมาด้านหน้าหลังล็อกอินในเบราว์เซอร์
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -402,7 +560,7 @@ pub async fn login_microsoft(app: AppHandle, state: State<'_, AppState>) -> Resu
 
 #[tauri::command]
 pub fn cancel_login(state: State<'_, AppState>) {
-    if let Some(tx) = state.login_cancel.lock().unwrap().take() {
+    if let Some(tx) = state.login_cancel.lock().ok().and_then(|mut c| c.take()) {
         let _ = tx.send(());
     }
 }
@@ -457,10 +615,106 @@ pub async fn install_mod(
     id: String,
     kind: Kind,
     project_id: String,
+    version_id: Option<String>,
 ) -> Result<Vec<String>> {
     ensure_not_running(&state)?;
     let inst = load_instance(id).await?;
-    modrinth::install(&state.http, &inst, kind, &project_id, &Progress::new(app)).await
+    let progress = Progress::new(app);
+    let names = modrinth::install(&state.http, &inst, kind, &project_id, version_id.as_deref(), &progress).await?;
+    progress.report("done", 1, 1, true);
+    Ok(names)
+}
+
+// ---------- หน้ารายละเอียดโปรเจกต์ / modpack ----------
+
+fn check_source(source: &str) -> Result<()> {
+    match source {
+        "modrinth" | "curseforge" => Ok(()),
+        _ => Err(Error::msg(format!("ไม่รู้จักแหล่ง {source}"))),
+    }
+}
+
+#[tauri::command]
+pub async fn project_detail(state: State<'_, AppState>, source: String, id: String) -> Result<projects::ProjectDetail> {
+    check_source(&source)?;
+    if source == "curseforge" {
+        curseforge::project(&state.http, &id).await
+    } else {
+        projects::modrinth_project(&state.http, &id).await
+    }
+}
+
+#[tauri::command]
+pub async fn project_versions(state: State<'_, AppState>, source: String, id: String) -> Result<Vec<projects::VersionInfo>> {
+    check_source(&source)?;
+    if source == "curseforge" {
+        curseforge::versions(&state.http, &id).await
+    } else {
+        projects::modrinth_versions(&state.http, &id).await
+    }
+}
+
+/// README จาก GitHub (None = ไม่ใช่ repo บน GitHub หรือไม่มี README)
+#[tauri::command]
+pub async fn project_readme(state: State<'_, AppState>, source_url: String) -> Result<Option<projects::Readme>> {
+    projects::github_readme(&state.http, &source_url).await
+}
+
+#[tauri::command]
+pub async fn curseforge_available() -> bool {
+    blocking(|| Ok(curseforge::available())).await.unwrap_or(false)
+}
+
+#[tauri::command]
+pub async fn search_modpacks(
+    state: State<'_, AppState>,
+    source: String,
+    query: String,
+    sort: String,
+    offset: u32,
+) -> Result<SearchResult> {
+    check_source(&source)?;
+    if source == "curseforge" {
+        curseforge::search_modpacks(&state.http, &query, &sort, offset).await
+    } else {
+        projects::modrinth_search_modpacks(&state.http, &query, &sort, offset).await
+    }
+}
+
+/// ติดตั้ง modpack เป็น instance ใหม่ (version_id = None → เวอร์ชันล่าสุด)
+#[tauri::command]
+pub async fn install_modpack(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source: String,
+    project_id: String,
+    version_id: Option<String>,
+) -> Result<curseforge::CfInstall> {
+    check_source(&source)?;
+    let progress = Progress::new(app);
+    let result = if source == "curseforge" {
+        curseforge::install_modpack(&state.http, &project_id, version_id.as_deref(), &progress).await?
+    } else {
+        progress.report("modpack", 0, 0, true);
+        let (url, _) = projects::modrinth_pack_url(&state.http, &project_id, version_id.as_deref()).await?;
+        let pack = modpack::fetch(&state.http, &url).await?;
+        curseforge::CfInstall {
+            instance: modpack::create_from_pack(&state.http, &pack, None, &progress).await?,
+            blocked: vec![],
+        }
+    };
+    progress.report("done", 1, 1, true);
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn update_all_mods(app: AppHandle, state: State<'_, AppState>, id: String, kind: Kind) -> Result<usize> {
+    ensure_not_running(&state)?;
+    let inst = load_instance(id).await?;
+    let progress = Progress::new(app);
+    let n = modrinth::update_all(&state.http, &inst, kind, &progress).await?;
+    progress.report("done", 1, 1, true);
+    Ok(n)
 }
 
 #[tauri::command]
@@ -499,7 +753,7 @@ pub async fn ping_server(address: String) -> Result<server::Status> {
 
 #[tauri::command]
 pub fn stop_game(state: State<'_, AppState>) {
-    if let Some(tx) = state.game_kill.lock().unwrap().take() {
+    if let Some(tx) = state.game_kill.lock().ok().and_then(|mut k| k.take()) {
         let _ = tx.send(());
     }
 }
@@ -523,6 +777,10 @@ pub async fn launch_instance(
 ) -> Result<()> {
     if state.game_running.swap(true, Ordering::SeqCst) {
         return Err(Error::msg("เกมกำลังทำงานอยู่แล้ว"));
+    }
+    if state.cleaning.load(Ordering::SeqCst) {
+        state.game_running.store(false, Ordering::SeqCst);
+        return Err(Error::msg("กำลังล้างไฟล์ที่ไม่ใช้ กรุณารอสักครู่แล้วกดเล่นอีกครั้ง"));
     }
     let join = join.map(|j| j.trim().to_string()).filter(|j| !j.is_empty());
     let result = async {
@@ -654,6 +912,7 @@ async fn prepare_and_spawn(
     let args = launch::build_args(&v, &opts);
 
     progress.report("launching", 0, 0, true);
+    let launched_at = std::time::SystemTime::now();
     let mut child = Command::new(&javaw)
         .args(&args)
         .current_dir(&game_dir)
@@ -661,24 +920,35 @@ async fn prepare_and_spawn(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| Error::msg(format!("เปิด Java ไม่สำเร็จ: {e}")))?;
+    let started = std::time::Instant::now();
 
     inst.last_played = Some(instance::now());
     let _ = blocking(move || instance::save(&inst)).await;
 
+    // log ท้าย ๆ ของรอบนี้ ไว้วิเคราะห์ถ้าเกมแครช
+    let tail = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::<String>::with_capacity(LOG_TAIL)));
     type Pipe = Box<dyn tokio::io::AsyncRead + Unpin + Send>;
     let pipes: [(Option<Pipe>, bool); 2] = [
         (child.stdout.take().map(|p| Box::new(p) as Pipe), false),
         (child.stderr.take().map(|p| Box::new(p) as Pipe), true),
     ];
+    let mut readers = Vec::new();
     for (pipe, error) in pipes {
         let Some(pipe) = pipe else { continue };
         let app = app.clone();
-        tokio::spawn(async move {
+        let tail = tail.clone();
+        readers.push(tokio::spawn(async move {
             let mut lines = BufReader::new(pipe).lines();
             while let Ok(Some(line)) = lines.next_line().await {
+                if let Ok(mut t) = tail.lock() {
+                    if t.len() >= LOG_TAIL {
+                        t.pop_front();
+                    }
+                    t.push_back(line.clone());
+                }
                 let _ = app.emit("game-log", LogLine { line, error });
             }
-        });
+        }));
     }
 
     let window = app.get_webview_window("main");
@@ -692,22 +962,36 @@ async fn prepare_and_spawn(
     let running = state.game_running.clone();
     let instance_id = id.to_string();
     let (kill_tx, kill_rx) = tokio::sync::oneshot::channel::<()>();
-    *state.game_kill.lock().unwrap() = Some(kill_tx);
+    if let Ok(mut k) = state.game_kill.lock() {
+        *k = Some(kill_tx);
+    }
     tokio::spawn(async move {
-        let code = tokio::select! {
-            s = child.wait() => s.ok().and_then(|s| s.code()),
+        let (code, killed) = tokio::select! {
+            s = child.wait() => (s.ok().and_then(|s| s.code()), false),
             _ = kill_rx => {
                 let _ = child.kill().await;
-                // ปิดเองโดยผู้เล่น ไม่ใช่ crash
-                Some(0)
+                (None, true)
             }
+        };
+        let uptime = started.elapsed();
+        // อ่าน log ที่ค้างอยู่ใน pipe ให้หมดก่อนวิเคราะห์
+        for r in readers {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), r).await;
+        }
+        let lines: Vec<String> = tail.lock().map(|t| t.iter().cloned().collect()).unwrap_or_default();
+        let crash = if crash::is_crash(code, killed, &lines) {
+            tokio::task::spawn_blocking(move || crash::diagnose(&game_dir, launched_at, &lines, code, uptime))
+                .await
+                .ok()
+        } else {
+            None
         };
         running.store(false, Ordering::SeqCst);
         if let Some(w) = window {
             let _ = w.unminimize();
             let _ = w.set_focus();
         }
-        let _ = app.emit("game-exit", GameExit { code, instance_id });
+        let _ = app.emit("game-exit", GameExit { code, instance_id, killed, crash });
     });
     progress.report("running", 1, 1, true);
     Ok(())

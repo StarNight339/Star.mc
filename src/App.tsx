@@ -13,6 +13,8 @@ import { useAccounts } from "./store/accounts";
 import { AccountsModal } from "./components/Accounts";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UpdateBanner } from "./components/UpdateBanner";
+import { CrashDialog } from "./components/CrashDialog";
+import { ModpackResultDialog } from "./components/ModpackResult";
 import { applyAppearance } from "./lib/appearance";
 
 export default function App() {
@@ -56,6 +58,8 @@ export default function App() {
         </div>
         <AccountsModal />
         <UpdateBanner />
+        <CrashDialog />
+        <ModpackResultDialog />
       </div>
     </MotionConfig>
   );

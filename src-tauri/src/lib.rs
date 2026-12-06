@@ -1,6 +1,9 @@
 mod accounts;
 mod auth;
+mod cleanup;
 mod commands;
+mod crash;
+mod curseforge;
 mod download;
 mod error;
 mod images;
@@ -13,11 +16,13 @@ mod modpack;
 mod modrinth;
 mod mojang;
 mod paths;
+mod projects;
 mod progress;
 mod rules;
 mod secure;
 mod server;
 mod settings;
+mod worlds;
 
 use tauri::Manager;
 
@@ -46,10 +51,22 @@ pub fn run() {
             commands::list_instances,
             commands::create_instance,
             commands::update_instance,
+            commands::duplicate_instance,
             commands::delete_instance,
             commands::pick_modpack_file,
             commands::import_modpack,
             commands::sync_instance,
+            commands::list_export_entries,
+            commands::pick_export_path,
+            commands::export_modpack,
+            commands::list_worlds,
+            commands::list_backups,
+            commands::backup_world,
+            commands::restore_backup,
+            commands::delete_backup,
+            commands::open_backups_folder,
+            commands::scan_cleanup,
+            commands::run_cleanup,
             commands::open_instance_folder,
             commands::open_data_folder,
             commands::get_settings,
@@ -67,7 +84,14 @@ pub fn run() {
             commands::search_mods,
             commands::list_mods,
             commands::install_mod,
+            commands::project_detail,
+            commands::project_versions,
+            commands::project_readme,
+            commands::curseforge_available,
+            commands::search_modpacks,
+            commands::install_modpack,
             commands::update_mod,
+            commands::update_all_mods,
             commands::set_mod_enabled,
             commands::remove_mod,
             commands::ping_server,

@@ -1,0 +1,69 @@
+# ออก release อัตโนมัติเมื่อ push tag v* (เช่น v1.3.0)
+# build ตัวติดตั้ง, เซ็นไฟล์สำหรับระบบอัปเดต และอัปโหลด latest.json ให้ launcher ที่ติดตั้งอยู่เห็นเวอร์ชันใหม่
+#
+# ต้องตั้ง secrets ใน GitHub (Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY            เนื้อหาไฟล์ private key ที่คู่กับ pubkey ใน tauri.conf.json
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD   รหัสผ่านของ key (เว้นว่างได้ถ้าไม่ได้ตั้ง)
+#   STARMC_MS_CLIENT_ID                  (ไม่บังคับ) Azure client ID ที่จะฝังในตัวโปรแกรม
+#   STARMC_CURSEFORGE_KEY                (ไม่บังคับ) CurseForge API key ที่จะฝังในตัวโปรแกรม (ไม่ใส่ = ผู้ใช้ใส่เองในหน้าตั้งค่า)
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check version matches tag
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg=$(node -p "require('./package.json').version")
+          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          echo "tag=$tag package.json=$pkg tauri.conf.json=$conf Cargo.toml=$cargo"
+          if [ "$pkg" != "$tag" ] || [ "$conf" != "$tag" ] || [ "$cargo" != "$tag" ]; then
+            echo "::error::เวอร์ชันในไฟล์ไม่ตรงกับ tag $GITHUB_REF_NAME — รัน node scripts/bump-version.mjs $tag ก่อน"
+            exit 1
+          fi
+
+      - name: Check signing key
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::ยังไม่ได้ตั้ง secret TAURI_SIGNING_PRIVATE_KEY — ระบบอัปเดตอัตโนมัติต้องใช้ไฟล์ที่เซ็นแล้ว"
+            exit 1
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          STARMC_MS_CLIENT_ID: ${{ secrets.STARMC_MS_CLIENT_ID }}
+          STARMC_CURSEFORGE_KEY: ${{ secrets.STARMC_CURSEFORGE_KEY }}
+        with:
+          tauriScript: bun run tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: Star.mc ${{ github.ref_name }}
+          releaseBody: ดาวน์โหลดไฟล์ Star.mc_*_x64-setup.exe ด้านล่างเพื่อติดตั้ง — ผู้ที่ติดตั้งไว้แล้วจะได้รับอัปเดตอัตโนมัติ
+          # ต้องไม่ใช่ draft: updater อ่าน releases/latest/download/latest.json ซึ่งเห็นเฉพาะ release ที่เผยแพร่แล้ว
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true

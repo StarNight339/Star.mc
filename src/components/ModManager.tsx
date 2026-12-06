@@ -4,19 +4,17 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowUpCircle,
   Check,
+  ChevronRight,
   ClipboardCopy,
   Download,
   FolderOpen,
-  Image,
   Loader2,
   PackageOpen,
   Puzzle,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
 } from "lucide-react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   api,
   events,
@@ -26,113 +24,15 @@ import {
   ModHit,
   ModKind,
   ProgressEvent,
-  Side,
   SideFilter,
   sideFilters,
 } from "../lib/api";
 import { progressText, useGame } from "../store/game";
-import { Button, IconButton, inputClass } from "./ui";
+import { Button, IconButton } from "./ui";
+import { compact, kinds, ModIcon, Pills, selectClass, SideTags, sorts } from "./modShared";
+import { ProjectRef, ProjectView } from "./ProjectView";
 
-export const kinds: { id: ModKind; label: string; icon: typeof Puzzle; folder: string }[] = [
-  { id: "mod", label: "มอด", icon: Puzzle, folder: "mods" },
-  { id: "resourcepack", label: "Resource packs", icon: Image, folder: "resourcepacks" },
-  { id: "shader", label: "Shaders", icon: Sparkles, folder: "shaderpacks" },
-];
-
-const sorts = [
-  { id: "relevance", label: "เกี่ยวข้องที่สุด" },
-  { id: "downloads", label: "ยอดดาวน์โหลดสูงสุด" },
-  { id: "updated", label: "อัปเดตล่าสุด" },
-  { id: "newest", label: "ใหม่ล่าสุด" },
-];
-
-function compact(n: number) {
-  return Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
-}
-
-/** inputClass แต่ไม่บังคับเต็มความกว้าง — ใช้กับ select ที่ต้องกำหนดขนาดเอง */
-export const selectClass = inputClass.replace("w-full ", "") + " cursor-pointer";
-
-const used = (s: Side | null) => s === "required" || s === "optional";
-
-/** ป้าย Client / Server: บอกว่ามอดต้องลงฝั่งไหน (ทึบ = จำเป็น, เส้นประ = ไม่บังคับ) */
-function SideTags({ client, server }: { client: Side | null; server: Side | null }) {
-  const c = used(client);
-  const s = used(server);
-  if (!c && !s) return null;
-  const hint =
-    c && !s
-      ? "ติดตั้งเฉพาะฝั่งผู้เล่น — ไม่จำเป็นต้องติดตั้งบนเซิร์ฟเวอร์"
-      : s && !c
-        ? "ติดตั้งเฉพาะบนเซิร์ฟเวอร์ — ผู้เล่นไม่จำเป็นต้องติดตั้ง"
-        : client === "required" && server === "required"
-          ? "จำเป็นต้องติดตั้งทั้งฝั่งผู้เล่นและเซิร์ฟเวอร์"
-          : client === "required"
-            ? "จำเป็นต้องติดตั้งฝั่งผู้เล่น — ติดตั้งบนเซิร์ฟเวอร์ได้ตามต้องการ"
-            : server === "required"
-              ? "จำเป็นต้องติดตั้งบนเซิร์ฟเวอร์ — ติดตั้งฝั่งผู้เล่นได้ตามต้องการ"
-              : "ติดตั้งฝั่งใดก็ได้ (ไม่บังคับทั้งสองฝั่ง)";
-  const tag = (label: string, side: Side | null, color: string) => (
-    <span
-      className={`rounded-md px-1.5 py-px text-[10px] font-medium ${color} ${
-        side === "required" ? "ring-1 ring-current/30" : "border border-dashed border-current/40 opacity-75"
-      }`}
-    >
-      {label}
-    </span>
-  );
-  return (
-    <span className="flex shrink-0 items-center gap-1" title={hint}>
-      {c && tag("Client", client, "bg-sky-400/10 text-sky-300")}
-      {s && tag("Server", server, "bg-amber-400/10 text-amber-300")}
-    </span>
-  );
-}
-
-function ModIcon({ url, size = 40 }: { url: string | null; size?: number }) {
-  const [broken, setBroken] = useState(false);
-  return url && !broken ? (
-    <img
-      src={url}
-      alt=""
-      loading="lazy"
-      onError={() => setBroken(true)}
-      style={{ width: size, height: size }}
-      className="shrink-0 rounded-lg bg-white/5 object-cover"
-    />
-  ) : (
-    <div style={{ width: size, height: size }} className="grid shrink-0 place-items-center rounded-lg bg-white/5 text-muted">
-      <Puzzle size={size * 0.45} />
-    </div>
-  );
-}
-
-/** แท็บแบบเม็ดยา ใช้ซ้ำหลายที่ */
-export function Pills<T extends string>({
-  value,
-  onChange,
-  items,
-}: {
-  value: T;
-  onChange: (v: T) => void;
-  items: { id: T; label: React.ReactNode }[];
-}) {
-  return (
-    <div className="flex gap-1 rounded-xl bg-white/5 p-1 ring-1 ring-white/10">
-      {items.map((it) => (
-        <button
-          key={it.id}
-          onClick={() => onChange(it.id)}
-          className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition-colors ${
-            value === it.id ? "bg-white/15 font-medium" : "text-muted hover:bg-white/5"
-          }`}
-        >
-          {it.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+export { kinds, Pills, selectClass } from "./modShared";
 
 export function ModManager({ inst, kind }: { inst: Instance; kind: ModKind }) {
   const phase = useGame((s) => s.phase);
@@ -143,6 +43,8 @@ export function ModManager({ inst, kind }: { inst: Instance; kind: ModKind }) {
   /** ไฟล์/โปรเจกต์ที่กำลังทำงานอยู่ */
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [progress, setProgress] = useState<ProgressEvent>();
+  /** โปรเจกต์ที่เปิดหน้ารายละเอียดอยู่ */
+  const [open, setOpen] = useState<ProjectRef | null>(null);
 
   const gameRunning = phase === "running";
   const vanillaMods = inst.loader === "vanilla" && kind === "mod";
@@ -238,11 +140,7 @@ export function ModManager({ inst, kind }: { inst: Instance; kind: ModKind }) {
               <Button
                 className="py-1.5"
                 disabled={gameRunning || busy.size > 0}
-                onClick={() =>
-                  run("update-all", async () => {
-                    for (const m of updatable) await api.updateMod(inst.id, kind, m.file);
-                  })
-                }
+                onClick={() => run("update-all", () => api.updateAllMods(inst.id, kind))}
               >
                 <ArrowUpCircle size={14} /> อัปเดตทั้งหมด ({updatable.length})
               </Button>
@@ -273,6 +171,7 @@ export function ModManager({ inst, kind }: { inst: Instance; kind: ModKind }) {
           locked={gameRunning}
           showSides={kind === "mod"}
           onBrowse={() => setView("browse")}
+          onOpen={(m) => m.projectId && setOpen({ source: "modrinth", id: m.projectId })}
           onToggle={(m) => run(m.file, () => api.setModEnabled(inst.id, kind, m.file, !m.enabled))}
           onUpdate={(m) => run(m.file, () => api.updateMod(inst.id, kind, m.file))}
           onRemove={(m) => run(m.file, () => api.removeMod(inst.id, kind, m.file))}
@@ -286,8 +185,21 @@ export function ModManager({ inst, kind }: { inst: Instance; kind: ModKind }) {
           busy={busy}
           locked={gameRunning}
           onInstall={(h) => run(h.projectId, () => api.installMod(inst.id, kind, h.projectId))}
+          onOpen={(h) => setOpen({ source: "modrinth", id: h.projectId, preview: h })}
         />
       )}
+
+      <ProjectView
+        project={open}
+        onClose={() => setOpen(null)}
+        target={{
+          mode: "content",
+          inst,
+          kind,
+          installed: open ? installed.find((m) => m.projectId === open.id) : undefined,
+          onChanged: refresh,
+        }}
+      />
     </div>
   );
 }
@@ -302,6 +214,7 @@ function InstalledList({
   locked,
   showSides,
   onBrowse,
+  onOpen,
   onToggle,
   onUpdate,
   onRemove,
@@ -312,6 +225,7 @@ function InstalledList({
   locked: boolean;
   showSides: boolean;
   onBrowse: () => void;
+  onOpen: (m: InstalledMod) => void;
   onToggle: (m: InstalledMod) => void;
   onUpdate: (m: InstalledMod) => void;
   onRemove: (m: InstalledMod) => void;
@@ -417,10 +331,18 @@ function InstalledList({
             const disabled = locked || working || m.managed;
             return (
               <div key={m.file} className={`flex items-center gap-3 px-4 py-2.5 ${m.enabled ? "" : "opacity-55"}`}>
+                <button
+                  disabled={!m.projectId}
+                  onClick={() => onOpen(m)}
+                  title={m.projectId ? "ดูรายละเอียดและเวอร์ชันทั้งหมด" : "ไฟล์นี้ไม่ได้มาจาก Modrinth"}
+                  className="group flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left enabled:cursor-pointer"
+                >
                 <ModIcon url={m.iconUrl} size={36} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-medium">{m.title ?? m.file.replace(/\.disabled$/, "")}</span>
+                    <span className="truncate text-sm font-medium group-enabled:group-hover:text-accent-2">
+                      {m.title ?? m.file.replace(/\.disabled$/, "")}
+                    </span>
                     {m.managed && (
                       <span className="shrink-0 rounded-full bg-accent-2/15 px-2 py-0.5 text-[10px] text-accent-2">
                         modpack
@@ -432,6 +354,10 @@ function InstalledList({
                     {m.version ?? m.file}
                   </div>
                 </div>
+                {m.projectId && (
+                  <ChevronRight size={15} className="shrink-0 text-muted opacity-0 transition-opacity group-hover:opacity-100" />
+                )}
+                </button>
                 {m.update && !m.managed && (
                   <Button
                     className="px-2.5 py-1 text-xs"
@@ -497,6 +423,7 @@ function Browse({
   busy,
   locked,
   onInstall,
+  onOpen,
 }: {
   instanceId: string;
   kind: ModKind;
@@ -504,6 +431,7 @@ function Browse({
   busy: Set<string>;
   locked: boolean;
   onInstall: (h: ModHit) => void;
+  onOpen: (h: ModHit) => void;
 }) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -618,18 +546,16 @@ function Browse({
                   layout
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="glass flex gap-3 rounded-2xl p-3"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onOpen(h)}
+                  onKeyDown={(e) => e.key === "Enter" && onOpen(h)}
+                  className="glass group flex cursor-pointer gap-3 rounded-2xl p-3 transition-colors hover:bg-white/[0.08]"
                 >
                   <ModIcon url={h.iconUrl} size={48} />
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="flex items-baseline gap-2">
-                      <button
-                        onClick={() => openUrl(`https://modrinth.com/project/${h.slug}`)}
-                        title="เปิดหน้าโปรเจกต์บน Modrinth"
-                        className="truncate text-left font-semibold hover:underline"
-                      >
-                        {h.title}
-                      </button>
+                      <span className="truncate font-semibold group-hover:text-accent-2">{h.title}</span>
                       <span className="shrink-0 text-[11px] text-muted">โดย {h.author}</span>
                     </div>
                     <p className="mt-0.5 line-clamp-2 text-xs text-muted">{h.description}</p>
@@ -645,15 +571,17 @@ function Browse({
                           <Check size={13} /> ติดตั้งแล้ว
                         </span>
                       ) : (
-                        <Button
-                          variant="primary"
-                          className="px-3 py-1 text-xs"
-                          disabled={locked || working}
-                          onClick={() => onInstall(h)}
-                        >
-                          {working ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-                          {working ? "กำลังติดตั้ง..." : "ติดตั้ง"}
-                        </Button>
+                        <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                          <Button
+                            variant="primary"
+                            className="px-3 py-1 text-xs"
+                            disabled={locked || working}
+                            onClick={() => onInstall(h)}
+                          >
+                            {working ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                            {working ? "กำลังติดตั้ง..." : "ติดตั้ง"}
+                          </Button>
+                        </span>
                       )}
                     </div>
                   </div>
